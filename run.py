@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Talk on a call that is already dialled: audio from one CoreAudio device, speech to another. Ctrl-C ends.
+
+    .venv/bin/python run.py --task tasks/booking-ru.toml --llm haiku
+
+By default the other side is taken from a process tap (--input tap) and the agent speaks into BlackHole 2ch,
+which has to be the call's microphone (see README).
+"""
+import argparse
+import asyncio
+import os
+import signal
+import sys
+import time
+
+import ownline  # noqa: F401  (environment, before the model libraries)
+from ownline.speech import STT_RATE
+from ownline.llm import make_llm
+from ownline.pipeline import FILLER_SECS, CallPipeline, setup_logging
+from ownline.record import Record, Track, save_recording
+from ownline.rules import system_prompt
+from ownline.task import load_task
+from ownline.transport import DeviceInput, DeviceOutput, Monitor, TapInput, check_devices, find_device
+
+
+async def call(args) -> None:
+    import sounddevice as sd
+    from pipecat.workers.runner import WorkerRunner
+
+    from ownline.speech import STT_RATE, TTS_RATE
+
+    task = load_task(args.task)
+    tap = args.input == "tap"
+    source, sink = None if tap else find_device(args.input, "input"), find_device(args.output, "output")
+    names = ["call audio (tap)" if tap else sd.query_devices(source)["name"], sd.query_devices(sink)["name"]]
+    if names[0] == names[1]:
+        raise SystemExit("input and output are the same device: the agent would hear itself")
+    print("Checking audio devices (if macOS asks about the microphone, press Allow)...", flush=True)
+    if error := check_devices(source, sink):
+        print(f"Devices did not open: {error}\nCheck System Settings > Privacy & Security > Microphone > your "
+              "terminal.", file=sys.stderr, flush=True)
+        os._exit(1)      # a thread may still be stuck inside CoreAudio
+    monitors = []
+    if args.monitor:
+        device = find_device(args.monitor, "output")
+        if sd.query_devices(device)["name"] in names:
+            raise SystemExit("the monitor must not be one of the call devices")
+        monitors = [None if tap else Monitor(device, STT_RATE), Monitor(device, TTS_RATE)]
+
+    record = Record(goal=task.goal)
+    pipeline = CallPipeline(task, make_llm(args.llm, system_prompt(task)), record, filler_secs=args.filler_after)
+    print("Loading models...", flush=True)
+    await pipeline.load()
+    def call_started(processes) -> None:
+        print("Call started: " + "; ".join(f"{p['name']} in {p['inputDevices']} out {p['outputDevices']}"
+                                             for p in processes), flush=True)
+        if any(p["input"] and names[1] not in p["inputDevices"] for p in processes):
+            print(f"\a*** The call microphone is not '{names[1]}': the other side will not hear the agent ***", flush=True)
+
+    def answered() -> None:
+        print("Answered", flush=True)
+        pipeline.brain.answered()
+
+    start = time.monotonic()                                    # both sides of the recording count from here
+    them, uplink = Track(STT_RATE, start), Track(TTS_RATE, start)
+    listen = monitors[0] if monitors else None
+
+    class Keep:
+        def play(self, data: bytes) -> None:
+            them.add(data)
+            if listen:
+                listen.play(data)
+
+    heard = TapInput(args.tap_process, Keep(), on_call=call_started,
+                     on_ringback=lambda: pipeline.brain.ringback(),
+                     on_answered=answered) if tap else \
+        DeviceInput(source, Keep())
+    worker = pipeline.worker(heard, DeviceOutput(sink, monitors[1] if monitors else None))
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, lambda: loop.create_task(worker.cancel()))
+
+    @worker.event_handler("on_pipeline_started")
+    async def ready(*_):
+        print(f"READY. Listening to '{names[0]}', speaking into '{names[1]}'. Dial now. Ctrl-C ends.", flush=True)
+
+    # What really reaches the call's microphone, to tell our own stutter from the line's
+    # latency: it only records, so give its Python callback time to get the GIL
+    probe = sd.RawInputStream(device=find_device(names[1], "input"), samplerate=TTS_RATE, channels=1, dtype="int16",
+                              latency=0.3, callback=lambda data, *_: uplink.add(bytes(data)))
+    probe.start()
+    try:
+        await runner.run()
+    finally:
+        probe.close()
+        await pipeline.llm.close()
+        for m in filter(None, monitors):
+            m.close()
+        if pipeline.brain.ended:
+            print("\a*** The agent said goodbye: HANG UP NOW (it cannot do that itself) ***")
+        factory = None if args.no_summary else (lambda system: make_llm(args.llm, system))
+        directory = await record.finish(factory, {"ru": "Russian", "en": "English"}[task.language])
+        save_recording(directory, uplink, them)
+        print(f"\nTranscript and summary: {directory}\n")
+        print((directory / "summary.md").read_text())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--task", help="task file (TOML)")
+    parser.add_argument("--llm", choices=("haiku", "local"), default="haiku")
+    parser.add_argument("--input", default="tap", help="\"tap\" (process tap) or a device with the other side's voice")
+    parser.add_argument("--tap-process", default="", metavar="NAMES",
+                        help="tap only these processes, e.g. avconferenced (default: everything except the agent)")
+    parser.add_argument("--output", default="BlackHole 2ch", help="device the call app uses as its microphone")
+    parser.add_argument("--monitor", help="also play the call here, for you to listen")
+    parser.add_argument("--filler-after", type=float, default=FILLER_SECS, metavar="SECONDS")
+    parser.add_argument("--no-summary", action="store_true", help="keep the transcript only (saves one LLM request)")
+    parser.add_argument("--list-devices", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args()
+    setup_logging(args.verbose)
+    if args.list_devices:
+        import sounddevice as sd
+
+        print(sd.query_devices())
+        return
+    if not args.task:
+        parser.error("--task is required")
+    asyncio.run(call(args))
+
+
+if __name__ == "__main__":
+    main()

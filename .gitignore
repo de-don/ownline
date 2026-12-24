@@ -1,0 +1,14 @@
+.venv/
+models/
+calls/
+out/
+build/
+logs/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.DS_Store
+tasks/private-*
+*.wav
+*.mp3

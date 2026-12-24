@@ -1,0 +1,38 @@
+[project]
+name = "ownline"
+version = "0.1.0"
+description = "Experimental AI voice agent that places supervised calls through your own iPhone from a Mac"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "pipecat-ai==1.19.0",
+    "parakeet-mlx==0.8.2",
+    "mlx-audio==0.6.13",
+    "mlx-lm",
+    "misaki==0.9.4",   # not misaki[en]: its spacy-curated-transformers breaks spaCy with this torch
+    "spacy",
+    "num2words",
+    "espeakng-loader",
+    "phonemizer-fork",
+    "en-core-web-sm",
+    "torch==2.16.0",
+    "sounddevice",
+    "soundfile",
+    "numpy",
+    "scipy",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

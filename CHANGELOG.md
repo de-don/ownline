@@ -1,0 +1,13 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - 2026-12-24
+
+First version.
+
+- Supervised outgoing calls through an iPhone (Continuity), dialled by a person.
+- Call audio capture with a CoreAudio process tap; the agent speaks into BlackHole.
+- Local speech: Parakeet TDT v3, Kokoro (English), Silero (Russian); replies from Claude Haiku via the `claude` CLI or a local MLX model.
+- Turn taking with Silero VAD, Smart Turn and a loudness gate; interruption; fixed answers for "are you a robot?" and card requests.
+- Task files, transcripts, call recording and summary; offline run without audio devices.

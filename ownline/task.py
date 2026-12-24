@@ -1,0 +1,33 @@
+"""The task of one call: what to achieve, what may be said, what must not happen."""
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Task:
+    language: str                      # "ru" or "en"
+    goal: str
+    on_behalf_of: str = ""             # who the agent calls for; empty: not named
+    facts: list[str] = field(default_factory=list)
+    forbidden: list[str] = field(default_factory=list)
+    opening: str = ""                  # said word for word after the other side's first words
+    phone: str = ""                    # used by dial.py only
+
+    def __post_init__(self) -> None:
+        if self.language not in ("ru", "en"):
+            raise ValueError(f"language must be 'ru' or 'en', not {self.language!r}")
+        if not self.goal.strip():
+            raise ValueError("the task needs a goal")
+        for name in ("facts", "forbidden"):
+            if not all(isinstance(x, str) for x in getattr(self, name)):
+                raise ValueError(f"{name} must be a list of strings")
+
+
+def load_task(path: str | Path) -> Task:
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+    unknown = set(data) - set(Task.__dataclass_fields__)
+    if unknown:
+        raise ValueError(f"unknown keys in the task file: {', '.join(sorted(unknown))}")
+    return Task(**data)

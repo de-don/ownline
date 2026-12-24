@@ -1,0 +1,344 @@
+"""audio in -> VAD / Smart Turn -> Parakeet -> LLM -> Kokoro or Silero -> audio out, on Pipecat."""
+import asyncio
+import random
+import time
+from collections.abc import AsyncGenerator
+
+import numpy as np
+from loguru import logger
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    EndWorkerFrame,
+    Frame,
+    LLMContextFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
+    TranscriptionFrame,
+    TTSAudioRawFrame,
+    TTSSpeakFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
+)
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.settings import STTSettings, TTSSettings
+from pipecat.services.stt_service import SegmentedSTTService
+from pipecat.services.tts_service import TTSService
+from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.utils.time import time_now_iso8601
+
+from .gate import Gate, GatedSilero
+from .record import Record
+from .rules import PHRASES, Marker, fixed_answer, has_card_number, says_goodbye, system_prompt
+from .speech import TTS_RATE, UNCLEAR, Parakeet, Voice, from_pcm16, to_pcm16
+from .task import Task
+
+FILLER_SECS = 1.3        # no word from the model by then: say a filler (Haiku usually answers in ~0.9 s)
+LLM_TIMEOUT_SECS = 15
+OPENING_AFTER_SECS = 2.0 # the call is answered and nobody speaks: say the opening anyway
+NOISE_OPENING_SECS = 3.0 # their sound stopped and no transcript came: say the opening
+RING_GAP_SECS = 4.5      # longer than the silence between two ringback tones
+VAD_STOP_SECS = 0.2      # then Smart Turn judges whether the sentence is over ...
+TURN_MAX_SECS = 1.2      # ... and this much silence ends the turn anyway
+NUDGE_AFTER_SECS = 7.0   # no answer this long after our words: ask once whether they are there
+# Short words ("да") on a quiet line: Pipecat's defaults (0.2 s, volume 0.6) missed half of them
+VAD_START_SECS = 0.1
+VAD_MIN_VOLUME = 0.2
+
+
+class Timing:
+    """When each stage of a turn happened, for the latency report."""
+
+    def __init__(self) -> None:
+        self.turns: list[dict] = []
+        self.current: dict = {}
+
+    def mark(self, stage: str) -> None:
+        self.current.setdefault(stage, time.monotonic())
+
+    def speech_stopped(self) -> None:
+        if "llm_start" in self.current or not self.current:
+            self.current = {}
+            self.turns.append(self.current)
+        self.current["vad_stop"] = time.monotonic()      # the last pause of the turn counts
+        self.current.pop("stt_done", None)
+
+
+class STT(SegmentedSTTService):
+    wants_wav_segments = False
+    segment_sample_rate = 16000
+
+    def __init__(self, model: Parakeet, timing: Timing, gate: Gate) -> None:
+        # ttfs_p99_latency: how long the end of a turn may wait for this transcript
+        super().__init__(ttfs_p99_latency=2.0, settings=STTSettings(model="parakeet-tdt-0.6b-v3", language=None))
+        self._parakeet, self._timing, self._gate = model, timing, gate
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        if isinstance(frame, VADUserStoppedSpeakingFrame):
+            self._timing.speech_stopped()
+        await super().process_frame(frame, direction)
+
+    async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
+        text = await self._parakeet.transcribe(from_pcm16(audio))
+        self._timing.mark("stt_done")
+        text = text or UNCLEAR
+        if not self._gate.segment(np.frombuffer(audio, dtype=np.int16), text != UNCLEAR):
+            logger.info("noise, not speech: ignored")
+            return
+        # speech: an unclear result must still reach the brain, or the agent stays silent
+        yield TranscriptionFrame(text, "", time_now_iso8601())
+
+
+class TTS(TTSService):
+    def __init__(self, voice: Voice, timing: Timing) -> None:
+        super().__init__(sample_rate=TTS_RATE, push_start_frame=True, push_stop_frames=True,
+                         stop_frame_timeout_s=0.3,
+                         settings=TTSSettings(model=voice.language, voice=voice.voice, language=None))
+        self._voice, self._timing = voice, timing
+        self.cache: dict[str, bytes] = {}
+
+    async def prepare(self, phrases: list[str]) -> None:
+        """Synthesise fixed phrases before the call, so they start at once."""
+        for text in phrases:
+            if text:
+                self.cache[text] = to_pcm16(await self._voice.synth(text))
+
+    async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
+        audio = self.cache.get(text.strip())
+        filler = audio is not None and text.strip() in PHRASES[self._voice.language]["fillers"]
+        if audio is None:
+            self._timing.mark("tts_start")
+            audio = to_pcm16(await self._voice.synth(text))
+        if audio:
+            self._timing.mark("filler" if filler else "tts_done")
+            yield TTSAudioRawFrame(audio=audio, sample_rate=TTS_RATE, num_channels=1, context_id=context_id)
+
+
+class Brain(FrameProcessor):
+    """Turns what the other side said into what to say: fixed answers first, otherwise the LLM."""
+
+    def __init__(self, task: Task, llm, record: Record, timing: Timing, filler_secs: float = FILLER_SECS,
+                 nudge_secs: float = NUDGE_AFTER_SECS, gate: Gate | None = None) -> None:
+        super().__init__()
+        self.gate = gate or Gate()
+        self._asked_repeat = False     # once, until something intelligible arrives
+        self.task, self.llm, self.record, self.timing = task, llm, record, timing
+        self.filler_secs, self.nudge_secs = filler_secs, nudge_secs
+        self._nudge_timer = None
+        self._nudged = False           # once, until something intelligible arrives
+        self._thinking = False         # a reply is on its way: the silence is ours
+        self.ended = False
+        self._seen = 0                 # messages of the context already dealt with
+        self._opening = task.opening
+        self._fillers: list[str] = []
+        self._opening_due: float | None = None      # None: the call has not started
+        self._opening_timer = None
+        self._someone_spoke = False
+
+    def answered(self, after: float = OPENING_AFTER_SECS) -> None:
+        """The call was picked up: say the opening if nobody has spoken `after` seconds from now."""
+        if self._someone_spoke or not self._opening or self._opening_timer:
+            return
+        self._opening_due = time.monotonic() + after
+        self._opening_timer = self.create_task(self._open_the_call())
+
+    def ringback(self) -> None:
+        """A ringback tone: not picked up after all, so the silence only counts after the last one."""
+        if self._opening_due is not None:
+            self._opening_due = max(self._opening_due, time.monotonic() + RING_GAP_SECS)
+
+    async def _open_the_call(self) -> None:
+        while (wait := self._opening_due - time.monotonic()) > 0:
+            await asyncio.sleep(wait)
+        if not self._someone_spoke and self._opening:
+            text, self._opening = self._opening, ""
+            self.llm.remember("(silence)", text)
+            await self._say(text)
+
+    async def _stop_nudge(self) -> None:
+        timer, self._nudge_timer = self._nudge_timer, None
+        if timer:
+            await self.cancel_task(timer)
+
+    async def _nudge(self) -> None:
+        await asyncio.sleep(self.nudge_secs)
+        self._nudge_timer = None
+        if self.ended or self._thinking:
+            return
+        self._nudged = True
+        text = PHRASES[self.task.language]["nudge"]
+        self.llm.remember("(silence)", text)
+        self.record.add("agent", text)
+        await self._say(text, in_context=False)
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
+        await super().process_frame(frame, direction)
+        if isinstance(frame, (VADUserStartedSpeakingFrame, BotStartedSpeakingFrame, BotStoppedSpeakingFrame)):
+            await self._stop_nudge()
+        if isinstance(frame, (BotStartedSpeakingFrame, BotStoppedSpeakingFrame)):
+            self.gate.bot_speaking = isinstance(frame, BotStartedSpeakingFrame)
+        # also after their sound: if it turns out to be noise, nothing else would break the silence
+        if isinstance(frame, (BotStoppedSpeakingFrame, VADUserStoppedSpeakingFrame)) and not (self.ended or self._nudged):
+            await self._stop_nudge()
+            self._nudge_timer = self.create_task(self._nudge())
+        if isinstance(frame, VADUserStartedSpeakingFrame):
+            self._someone_spoke = True
+            if self._opening_timer and self._opening:     # they speak first: the opening is the reply to them
+                await self.cancel_task(self._opening_timer)
+        elif isinstance(frame, VADUserStoppedSpeakingFrame) and self._opening_timer and self._opening:
+            self._someone_spoke, self._opening_timer = False, None   # noise gets no transcript: open anyway
+            self.answered(NOISE_OPENING_SECS)
+        if isinstance(frame, LLMContextFrame):
+            messages = frame.context.get_messages()
+            new = [m["content"] for m in messages[self._seen:] if m.get("role") == "user" and isinstance(m.get("content"), str)]
+            self._seen = len(messages)
+            self._thinking = True
+            try:
+                await self._answer(" ".join(new).strip())
+            finally:
+                self._thinking = False
+        else:
+            await self.push_frame(frame, direction)
+
+    async def _say(self, text: str, in_context: bool = True) -> None:
+        await self.push_frame(TTSSpeakFrame(text, append_to_context=in_context))
+
+    async def _answer(self, heard: str) -> None:
+        if self.ended:
+            return
+        phrases = PHRASES[self.task.language]
+        clear = " ".join(heard.replace(UNCLEAR, " ").split())
+        if not any(c.isalnum() for c in clear):
+            self.record.add("them", UNCLEAR)
+            if self._opening:        # most likely their "алло": answer with why we call
+                text, self._opening = self._opening, ""
+                self.llm.remember(UNCLEAR, text)
+                await self._say(text)
+            elif not self._asked_repeat:
+                self._asked_repeat = True
+                self.record.add("agent", phrases["repeat"])
+                await self._say(phrases["repeat"], in_context=False)
+            return
+        heard = clear
+        self._asked_repeat = self._nudged = False
+        self.record.add("them", heard)
+        self.timing.mark("llm_start")
+        fixed = fixed_answer(self.task, heard)
+        if fixed is None and self._opening:
+            fixed, self._opening = self._opening, ""
+        if fixed:
+            self.llm.remember(heard, fixed)
+            await self._say(fixed)
+            return
+        await self._stream(heard, phrases)
+
+    async def _fill(self) -> None:
+        await asyncio.sleep(self.filler_secs)
+        if not self._fillers:
+            self._fillers = random.sample(PHRASES[self.task.language]["fillers"], len(PHRASES[self.task.language]["fillers"]))
+        await self._say(self._fillers.pop(), in_context=False)
+
+    async def _stream(self, message: str, phrases: dict) -> None:
+        marker, started, said, raw = Marker(), False, "", ""
+        filler = self.create_task(self._fill())
+        try:
+            async with asyncio.timeout(LLM_TIMEOUT_SECS):
+                async for piece in self.llm.reply(message):
+                    self.timing.mark("llm_first_token")
+                    raw += piece
+                    piece = marker.feed(piece)
+                    if not piece:
+                        continue
+                    if not started:
+                        await self.cancel_task(filler)
+                        await self.push_frame(LLMFullResponseStartFrame())
+                        started = True
+                    said += piece
+                    if has_card_number(said):
+                        logger.error("the reply held a card-like number and was stopped")
+                        await self._say(phrases["no_card"])
+                        break
+                    await self.push_frame(LLMTextFrame(piece))
+        except asyncio.CancelledError:  # they spoke again before a word of the reply was out
+            if not started:
+                self.llm.heard_only("")
+            raise
+        except Exception as e:  # a call must not go silent because the model failed
+            logger.error(f"LLM failed: {type(e).__name__}: {e}")
+            self.record.add("system", f"LLM failed: {type(e).__name__}")
+            await self._say(phrases["error"] if not said else phrases["repeat"])
+        finally:
+            await self.cancel_task(filler)
+            self.record.debug({"to_llm": message, "from_llm": raw})
+        if started:
+            await self.push_frame(LLMFullResponseEndFrame())
+        if marker.found and not says_goodbye(said):
+            logger.warning("the model marked the end without saying goodbye: the call goes on")
+            if not said.strip():
+                await self._say(phrases["repeat"], in_context=False)
+        elif marker.found:
+            self.ended = True
+            await self.push_frame(EndWorkerFrame(), FrameDirection.DOWNSTREAM)   # after the goodbye has played
+
+
+class CallPipeline:
+    """The models of a call, loaded before it starts, and the Pipecat worker that runs it."""
+
+    def __init__(self, task: Task, llm, record: Record, voice_in: Parakeet | None = None,
+                 voice_out: Voice | None = None, filler_secs: float = FILLER_SECS) -> None:
+        self.task, self.llm, self.record = task, llm, record
+        self.timing = Timing()
+        self.parakeet = voice_in or Parakeet()
+        self.parakeet.language = task.language
+        self.voice = voice_out or Voice(task.language)
+        self.filler_secs = filler_secs
+
+    async def load(self) -> None:
+        await self.parakeet.load()
+        await self.voice.load()
+        await self.llm.start()
+        phrases = PHRASES[self.task.language]
+        self.tts = TTS(self.voice, self.timing)
+        await self.tts.prepare([*phrases["fillers"], phrases["honest"], phrases["no_card"], phrases["repeat"],
+                                phrases["error"], phrases["nudge"], self.task.opening])
+
+    def worker(self, source: FrameProcessor, sink: FrameProcessor) -> PipelineWorker:
+        gate = Gate()
+        brain = self.brain = Brain(self.task, self.llm, self.record, self.timing, self.filler_secs, gate=gate)
+        stop = TurnAnalyzerUserTurnStopStrategy(
+            turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_SECS)))
+        user, assistant = LLMContextAggregatorPair(LLMContext(), user_params=LLMUserAggregatorParams(
+            vad_analyzer=GatedSilero(gate, params=VADParams(
+                start_secs=VAD_START_SECS, stop_secs=VAD_STOP_SECS, min_volume=VAD_MIN_VOLUME)),
+            user_turn_strategies=UserTurnStrategies(stop=[stop])))
+
+        @assistant.event_handler("on_assistant_turn_stopped")
+        async def spoken(_, message):
+            interrupted = bool(getattr(message, "interrupted", False))
+            if message.content or interrupted:        # cut off before its first sentence was out
+                self.record.add("agent", message.content or "(interrupted mid-word)", **({"interrupted": True} if interrupted else {}))
+            if interrupted:
+                brain.llm.heard_only(message.content or "")
+
+        return PipelineWorker(Pipeline([source, STT(self.parakeet, self.timing, gate), user, brain, self.tts, sink, assistant]),
+                              enable_rtvi=False, idle_timeout_secs=None)
+
+
+def setup_logging(verbose: bool = False) -> None:
+    import sys
+
+    logger.remove()
+    logger.add(sys.stderr, filter={"": "INFO", "pipecat": "DEBUG" if verbose else "ERROR"},
+               backtrace=False, diagnose=False)
+
+
+__all__ = ["CallPipeline", "setup_logging", "system_prompt"]
