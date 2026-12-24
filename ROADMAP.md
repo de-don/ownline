@@ -14,7 +14,8 @@
 - [ ] Test busy, voicemail and no-answer detection on live calls.
 - [ ] Make the repository public.
 - [ ] Publish to PyPI (drop the `Private :: Do Not Upload` classifier, add trusted publishing).
-- [ ] Decide how to handle machine-readable marking of the synthetic voice (EU AI Act Article 50(2)).
+- [ ] Mark the synthetic voice in the call audio itself (EU AI Act Article 50(2)); only the recording is tagged.
+- [ ] Maybe: answer frequent simple turns (yes, thanks, bye) with ready phrases without asking the model, to cut latency.
 - [ ] Verify the Anthropic API back end against the real service.
 - [ ] Verify the spoken disclosure on a live call.
 - [ ] Share the BlackHole / voice processing finding upstream.

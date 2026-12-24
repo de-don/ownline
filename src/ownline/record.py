@@ -104,7 +104,7 @@ def trim_start(tracks: list[Track]) -> None:
         track.start += cut
 
 
-def save_recording(directory: Path, uplink: Track, them: Track) -> None:
+def save_recording(directory: Path, uplink: Track, them: Track, mark: bool = True) -> None:
     """uplink.wav, them.wav and call.mp3, all on one timeline that starts just before the first sound."""
     trim_start([uplink, them])
     uplink.save(directory / "uplink.wav")
@@ -113,11 +113,14 @@ def save_recording(directory: Path, uplink: Track, them: Track) -> None:
     write_wav(mixed, mix_call([uplink, them]), MIX_RATE)
     if not FFMPEG:
         return
-    done = subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(mixed), "-b:a", "64k",
+    tag = ["-metadata", f"comment={AI_MARK}"] if mark else []
+    done = subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(mixed), "-b:a", "64k", *tag,
                            str(directory / "call.mp3")], check=False)
     if done.returncode == 0:
         mixed.unlink()
 
+
+AI_MARK = "Contains AI-generated synthetic speech (ownline)."
 
 SUMMARY_PROMPT = """You get the transcript of a phone call that an assistant made for a person. Write a short summary \
 in {language} for that person: was the goal reached; what exactly was agreed (only what the other side confirmed); \

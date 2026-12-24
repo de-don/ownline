@@ -13,3 +13,4 @@ phone = ""                         # full number, e.g. +12025550123
 # The agent says at the start that it is an AI assistant calling on someone's behalf.
 # `disclose = false` turns that off. The law may require it (e.g. EU AI Act Article 50): you are responsible.
 # It still never claims to be human.
+# mark_recording = false   # do not tag call.mp3 as containing AI-generated speech

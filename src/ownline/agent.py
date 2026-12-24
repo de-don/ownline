@@ -114,7 +114,7 @@ async def call(args) -> None:
             print("\a*** The agent said goodbye: HANG UP NOW (it cannot do that itself) ***")
         factory = None if args.no_summary else (lambda system: make_llm(args.llm, system))
         directory = await record.finish(factory, {"ru": "Russian", "en": "English"}[task.language])
-        save_recording(directory, uplink, them)
+        save_recording(directory, uplink, them, mark=task.mark_recording)
         print(f"\nTranscript and summary: {directory}\n")
         print((directory / "summary.md").read_text())
 

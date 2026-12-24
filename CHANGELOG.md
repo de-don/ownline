@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed (breaking)
 
+- `call.mp3` is tagged as containing AI-generated speech; `mark_recording = false` turns it off.
 - Installable package (src layout): one `ownline` command. `run.py`, `offline.py`, `diag.py`, `dial.py`, `call.sh` and `scripts/download_models.py` became `ownline agent / offline / diag / dial / setup`.
 - Models, calls, tasks and build products moved from the repository to XDG-style user directories; example tasks ship inside the package.
 - The agent now says at the start that it is an AI assistant calling on someone's behalf. `disclose = false` in a task turns that off.
