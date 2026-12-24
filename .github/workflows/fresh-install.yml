@@ -1,0 +1,79 @@
+name: fresh install
+
+# What a first user does, following the README, with the package from PyPI. No checkout of the sources is installed.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_run:
+    workflows: [publish]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [uv, pipx]
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5   # only for the stand-in LLM and its check
+      - name: What the runner already has
+        run: |
+          sw_vers; uname -m
+          for t in swiftc python3.12 uv pipx ffmpeg SwitchAudioSource claude; do echo "$t: $(command -v $t || echo -)"; done
+          say -v '?' | grep -E '^(Samantha|Milena) ' || true
+      - name: Prerequisites from the README
+        run: |
+          brew install blackhole-2ch blackhole-16ch switchaudio-osx ffmpeg
+          sudo killall coreaudiod || true   # instead of the restart, which a runner cannot do
+      - name: Install with ${{ matrix.installer }}
+        run: |
+          if [ ${{ matrix.installer }} = uv ]; then
+            brew install uv
+            uv tool install --python 3.12 ownline
+          else
+            brew install pipx python@3.12
+            pipx install --python python3.12 ownline
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: ownline --version
+      - name: ownline setup
+        run: ownline setup
+      - name: ownline setup --ru
+        if: matrix.installer == 'uv'
+        run: ownline setup --ru
+      - name: ownline doctor
+        timeout-minutes: 5
+        run: |
+          code=0; ownline doctor > doctor.txt 2>&1 || code=$?
+          cat doctor.txt
+          echo "exit code $code"
+          # a runner has no iPhone and no `claude` login; everything that was installed must be found
+          test "$code" -le 1
+          ! grep -q Traceback doctor.txt
+          ! grep -E '^FAIL +(Mac|swiftc|SwitchAudioSource|BlackHole|models)' doctor.txt
+      - name: ownline offline (stand-in LLM, no key)
+        timeout-minutes: 10
+        env:
+          OWNLINE_LLM: openai
+          OWNLINE_OPENAI_BASE_URL: http://127.0.0.1:8765/v1
+          OWNLINE_LLM_MODEL: stub
+        run: |
+          python3 .github/fresh-install/stub_llm.py & stub=$!
+          trap 'kill $stub' EXIT
+          ownline offline --turns 3
+          python3 .github/fresh-install/check_offline.py booking-en
+          if [ ${{ matrix.installer }} = uv ]; then
+            ownline offline --task booking-ru --turns 3
+            python3 .github/fresh-install/check_offline.py booking-ru
+          fi
+      - name: The task template and the README's next command
+        run: |
+          ownline init-task ci
+          ownline init-task ci-ru --lang ru
