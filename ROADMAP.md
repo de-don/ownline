@@ -13,7 +13,7 @@
 - [ ] Better noise handling: words are still missed when noise is nearly as loud as speech.
 - [ ] Test busy, voicemail and no-answer detection on live calls.
 - [x] Make the repository public.
-- [ ] Publish to PyPI (trusted publishing).
+- [x] Publish to PyPI (trusted publishing).
 - [ ] Mark the synthetic voice in the call audio itself (EU AI Act Article 50(2)); only the recording is tagged.
 - [ ] Maybe: answer frequent simple turns (yes, thanks, bye) with ready phrases without asking the model, to cut latency.
 - [ ] Verify the Anthropic API back end against the real service.
