@@ -150,7 +150,13 @@ def test_voicemail_phrases():
     assert not is_voicemail("Да, есть время на девятнадцать тридцать.")
 
 
-def test_agent_script_runs_run_py_with_events(tmp_path, monkeypatch):
+def test_agent_script_runs_the_installed_package_with_events(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/tmp/a b")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret-key")
     script = unattended.agent_script("ownline-x", tmp_path, tmp_path / "t.toml", None, [])
-    assert "export CLAUDE_CONFIG_DIR='/tmp/a b'" in script and "--events" in script and "--monitor" not in script
+    assert "-m ownline agent" in script and "--events" in script and "--monitor" not in script
+    assert "secret-key" not in script                      # it goes through a private file the script deletes
+    env = tmp_path / "env.sh"
+    assert env.stat().st_mode & 0o777 == 0o600 and f"rm -f {env}" in script
+    text = env.read_text()
+    assert "export CLAUDE_CONFIG_DIR='/tmp/a b'" in text and "secret-key" in text and "export OWNLINE_MODELS=" in text

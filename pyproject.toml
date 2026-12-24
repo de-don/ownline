@@ -1,38 +1,62 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "ownline"
-version = "0.1.0"
-description = "Experimental AI voice agent that places supervised calls through your own iPhone from a Mac"
+version = "0.2.0"
+description = "Experimental AI voice assistant that makes phone calls through your own iPhone from a Mac"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Denis Dontsov" }]
 requires-python = ">=3.12,<3.13"
-classifiers = ["Private :: Do Not Upload"]
+keywords = ["voice-agent", "phone", "iphone", "continuity", "macos", "pipecat", "speech"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications :: Telephony",
+    "Private :: Do Not Upload",      # remove only when publishing
+]
 dependencies = [
     "pipecat-ai==1.19.0",
     "parakeet-mlx==0.8.2",
     "mlx-audio==0.6.13",
     "mlx-lm",
     "misaki==0.9.4",   # not misaki[en]: its spacy-curated-transformers breaks spaCy with this torch
-    "spacy",
+    "spacy>=3.8,<3.9",   # the English model downloaded by `ownline setup` is 3.8
     "num2words",
     "espeakng-loader",
     "phonemizer-fork",
-    "en-core-web-sm",
     "torch==2.16.0",
+    "huggingface_hub",
+    "httpx",
     "sounddevice",
     "soundfile",
     "numpy",
     "scipy",
 ]
 
-[dependency-groups]
-dev = ["pytest>=8"]
+[project.urls]
+Source = "https://github.com/de-don/ownline"
+Changelog = "https://github.com/de-don/ownline/blob/main/CHANGELOG.md"
 
-[tool.uv]
-package = false
+[project.scripts]
+ownline = "ownline.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "en-core-web-sm"]
 
 [tool.uv.sources]
 en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/ownline"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/README.md", "/README.ru.md", "/CHANGELOG.md", "/ROADMAP.md", "/LICENSE"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]

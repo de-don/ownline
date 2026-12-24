@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """The whole pipeline without any audio device: a synthesised (or recorded) caller, per-stage latency.
 
-    .venv/bin/python offline.py --task tasks/booking-ru.toml --llm local
-    .venv/bin/python offline.py --task tasks/booking-en.toml --llm local --wav a.wav b.wav
+    ownline offline --task booking-ru --llm local
+    ownline offline --task booking-en --wav a.wav b.wav
 """
 import argparse
 import asyncio
@@ -13,19 +12,20 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-import ownline
-from ownline.language import script_language
-from ownline.llm import make_llm
-from ownline.pipeline import FILLER_SECS, CallPipeline, setup_logging
-from ownline.record import Record
-from ownline.rules import system_prompt
-from ownline.speech import STT_RATE, TTS_RATE, Parakeet, Voice, from_pcm16, to_pcm16
-from ownline.task import load_task
-from ownline.transport import CHUNK, params
+from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame, StartFrame
+from pipecat.transports.base_input import BaseInputTransport
+from pipecat.transports.base_output import BaseOutputTransport
 
-from pipecat.frames.frames import InputAudioRawFrame, OutputAudioRawFrame, StartFrame  # noqa: E402
-from pipecat.transports.base_input import BaseInputTransport  # noqa: E402
-from pipecat.transports.base_output import BaseOutputTransport  # noqa: E402
+from .language import script_language
+from .llm import llm_name, make_llm
+from .paths import OUT, task_file
+from .pipeline import FILLER_SECS, CallPipeline, setup_logging
+from .record import Record
+from .rules import system_prompt
+from .setup import missing_models
+from .speech import STT_RATE, TTS_RATE, Parakeet, Voice, from_pcm16, to_pcm16
+from .task import load_task
+from .transport import CHUNK, params
 
 CALLER_VOICES = {"ru": "aidar", "en": "af_heart"}
 # What the other side says. "+" in front: said while the agent is still speaking (interruption).
@@ -165,10 +165,11 @@ async def quiet(out: FileOutput, since: float, gap: float = 1.8, limit: float = 
 async def run(args) -> None:
     from pipecat.workers.runner import WorkerRunner
 
-    task = load_task(args.task)
+    path, llm = task_file(args.task), llm_name(args.llm)
+    task = load_task(path)
     parakeet, caller = Parakeet(), Voice(task.language, CALLER_VOICES[task.language])
-    record = Record(ownline.ROOT / "out" / f"{Path(args.task).stem}-{args.llm}-{time.strftime('%H%M%S')}", task.goal)
-    pipeline = CallPipeline(task, make_llm(args.llm, system_prompt(task)), record, voice_in=parakeet,
+    record = Record(OUT / f"{path.stem}-{llm}-{time.strftime('%H%M%S')}", task.goal)
+    pipeline = CallPipeline(task, make_llm(llm, system_prompt(task)), record, voice_in=parakeet,
                             filler_secs=args.filler_after)
     await pipeline.load()
     lines: list[tuple[bool, str, np.ndarray]] = []
@@ -262,20 +263,21 @@ async def run(args) -> None:
     print(f"\nLLM requests: {pipeline.llm.requests}. Saved to {record.dir}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--task", required=True)
-    parser.add_argument("--llm", choices=("haiku", "local"), default="local")
+def arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--task", default="booking-en", help="task file or name (default: the bundled %(default)s)")
+    parser.add_argument("--llm", help="claude (default), anthropic, openai or local; or set OWNLINE_LLM")
     parser.add_argument("--wav", nargs="+", help="recorded caller lines instead of synthesised ones")
     parser.add_argument("--turns", type=int, default=6, help="how many scripted lines to say")
     parser.add_argument("--barge", action="store_true", help="the interruption test: talk over the first line")
     parser.add_argument("--switch", action="store_true", help="the caller speaks the other language, then comes back")
     parser.add_argument("--filler-after", type=float, default=FILLER_SECS)
     parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args()
+
+
+def main(args: argparse.Namespace) -> int:
     setup_logging(args.verbose)
+    if missing := missing_models(load_task(task_file(args.task)).language == "ru"):
+        print(f"not set up ({', '.join(missing)}): run `ownline setup`", file=sys.stderr)
+        return 1
     asyncio.run(run(args))
-
-
-if __name__ == "__main__":
-    main()
+    return 0

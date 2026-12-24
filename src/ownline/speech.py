@@ -10,8 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import MODELS
 from .language import phrase_language
+from .paths import MODELS
 
 SILERO_MODEL = Path(os.environ.get("OWNLINE_SILERO_MODEL", MODELS / "v5_6_ru.pt")).expanduser()
 
@@ -156,7 +156,7 @@ class Voice:
             import torch
 
             if not SILERO_MODEL.exists():
-                raise FileNotFoundError(f"no Russian voice at {SILERO_MODEL}: run scripts/download_models.py --ru "
+                raise FileNotFoundError(f"no Russian voice at {SILERO_MODEL}: run `ownline setup --ru` "
                                         "(Silero weights are licensed for non-commercial use)")
             self._model = torch.package.PackageImporter(SILERO_MODEL).load_pickle("tts_models", "model")
             self._model.to(torch.device("cpu"))

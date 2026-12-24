@@ -10,10 +10,11 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import ROOT
+from .swift import stale, swiftc
+from .paths import BUILD, NATIVE
 
-SOURCE = ROOT / "native" / "calltap.swift"
-APP = ROOT / "build" / "CallTap.app"
+SOURCE = NATIVE / "calltap.swift"
+APP = BUILD / "CallTap.app"
 
 # Processes that can carry a Continuity call. avconferenced opened the call's devices in the system log of this Mac.
 CALL_PROCESSES = ("avconferenced", "callservicesd", "facetime", "phone")
@@ -21,16 +22,17 @@ CALL_PROCESSES = ("avconferenced", "callservicesd", "facetime", "phone")
 
 def build() -> Path:
     """Compile and ad-hoc sign the app, only when the source changed: a new signature asks for permission again."""
-    binary = APP / "Contents" / "MacOS" / "CallTap"
-    if binary.exists() and binary.stat().st_mtime >= SOURCE.stat().st_mtime:
+    binary, stamp = APP / "Contents" / "MacOS" / "CallTap", BUILD / "calltap.sha256"
+    if not (digest := stale(SOURCE, binary, stamp)):
         return APP
     binary.parent.mkdir(parents=True, exist_ok=True)
     with open(APP / "Contents" / "Info.plist", "wb") as f:
         plistlib.dump({"CFBundleIdentifier": "local.ownline.calltap", "CFBundleName": "CallTap",
                        "CFBundleExecutable": "CallTap", "CFBundlePackageType": "APPL", "LSUIElement": True,
                        "NSAudioCaptureUsageDescription": "ownline listens to the call audio to reply to the other side."}, f)
-    subprocess.run(["swiftc", "-O", "-o", str(binary), str(SOURCE)], check=True)
+    swiftc(SOURCE, binary)
     subprocess.run(["codesign", "--force", "--sign", "-", str(APP)], check=True)
+    stamp.write_text(digest)
     return APP
 
 

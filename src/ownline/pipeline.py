@@ -39,8 +39,8 @@ from pipecat.utils.time import time_now_iso8601
 from .gate import Gate, GatedSilero
 from .language import LANGUAGES, phrase_language, script_language
 from .record import Record
-from .rules import (PHRASES, Marker, fixed_answer, has_card_number, is_voicemail, opening_note, says_goodbye,
-                    switch_note, system_prompt)
+from .rules import (PHRASES, Marker, claims_human, disclosed, disclosure, fixed_answer, has_card_number, is_voicemail,
+                    opening_note, says_disclosure, says_goodbye, switch_note, system_prompt)
 from .speech import TTS_RATE, UNCLEAR, Parakeet, Voice, from_pcm16, to_pcm16
 from .task import Task
 
@@ -150,7 +150,9 @@ class Brain(FrameProcessor):
         self.voicemail = False
         self._heard = 0                # their intelligible turns
         self._seen = 0                 # messages of the context already dealt with
-        self._opening = task.opening   # not said yet
+        self._opening = task.opening or (disclosure(task, task.language) if task.disclose else "")   # not said yet
+        self._redisclose = False       # they cut in before the disclosure was out
+        self._said_disclosure = False
         self.language = task.language  # spoken right now
         self.languages, self.on_language = languages, on_language
         self._fillers: list[str] = []
@@ -177,15 +179,42 @@ class Brain(FrameProcessor):
             await self._open_with("(silence)")
 
     async def _open_with(self, heard: str) -> None:
-        """Say the opening in the language of the call: word for word if the task has it, else translated."""
-        if text := self.task.opening_in(self.language):
+        """Say the opening in the language of the call: word for word if the task has it, else translated. The
+        disclosure is in it, or is said first, in fixed words that do not depend on the model."""
+        language = self.language
+        if not self.task.opening:                   # nothing to open with but the disclosure
+            self._opening = ""
+            text = disclosure(self.task, language)
+            if heard == "(silence)":
+                self.llm.remember(heard, text)
+                await self._say(text)
+            else:
+                await self._say(text)
+                self.llm.note(f'You have just said: "{text}"')
+                if heard != UNCLEAR:
+                    await self._stream(heard, PHRASES[language])
+        elif text := self.task.opening_in(language):
+            text = disclosed(self.task, language, text)
             self._opening = ""
             self.llm.remember(heard, text)
             await self._say(text)
         else:
-            self.llm.note(opening_note(self.task, self.language))
-            await self._stream(heard, PHRASES[self.language])
+            if self.task.disclose:
+                await self._say(disclosure(self.task, language))
+            self.llm.note(opening_note(self.task, language))
+            await self._stream(heard, PHRASES[language])
             self._opening = ""      # not reached if they cut in before a word of it: then it is still to be said
+
+    def interrupted(self, heard: str) -> None:
+        """Our words were cut off after `heard`."""
+        self.llm.heard_only(heard)
+        if self.task.disclose and not self._said_disclosure and not says_disclosure(heard):
+            self._redisclose = True
+
+    def spoke(self, text: str) -> None:
+        """A turn of ours played to the end."""
+        if says_disclosure(text):
+            self._said_disclosure, self._redisclose = True, False
 
     def _follow(self, heard: str) -> None:
         """Change the language when they clearly speak the other one."""
@@ -279,6 +308,9 @@ class Brain(FrameProcessor):
         elif self._opening:
             await self._open_with(heard)
         else:
+            if self._redisclose:
+                self._redisclose = False
+                await self._say(disclosure(self.task, self.language))
             await self._stream(heard, PHRASES[self.language])
 
     async def _fill(self) -> None:
@@ -304,6 +336,10 @@ class Brain(FrameProcessor):
                         await self.push_frame(LLMFullResponseStartFrame())
                         started = True
                     said += piece
+                    if claims_human(said):
+                        logger.error("the reply claimed to be a human and was stopped")
+                        await self._say(phrases["honest"])
+                        break
                     if has_card_number(said):
                         logger.error("the reply held a card-like number and was stopped")
                         await self._say(phrases["no_card"])
@@ -357,7 +393,8 @@ class CallPipeline:
         self.tts = TTS(self.voices, self.task.language, self.timing)
         await self.tts.prepare([text for language in self.voices for text in (
             *PHRASES[language]["fillers"], *(PHRASES[language][k] for k in ("honest", "no_card", "repeat", "error", "nudge")),
-            self.task.opening_in(language))])
+            disclosure(self.task, language) if self.task.disclose else "",
+            disclosed(self.task, language, self.task.opening_in(language)) if self.task.opening_in(language) else "")])
 
     def _switch(self, language: str) -> None:
         self.parakeet.language = self.tts.language = language
@@ -379,7 +416,9 @@ class CallPipeline:
             if message.content or interrupted:        # cut off before its first sentence was out
                 self.record.add("agent", message.content or "(interrupted mid-word)", **({"interrupted": True} if interrupted else {}))
             if interrupted:
-                brain.llm.heard_only(message.content or "")
+                brain.interrupted(message.content or "")
+            else:
+                brain.spoke(message.content or "")
 
         return PipelineWorker(Pipeline([source, STT(self.parakeet, self.timing, gate), user, brain, self.tts, sink, assistant]),
                               enable_rtvi=False, idle_timeout_secs=None)

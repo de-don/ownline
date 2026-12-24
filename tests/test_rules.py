@@ -1,7 +1,8 @@
 import pytest
 
-import dial
-from ownline import ROOT
+from ownline import cli
+from ownline.paths import EXAMPLES
+from ownline.phone import normalise
 from ownline.rules import (PHRASES, Marker, asks_for_card, asks_if_human, fixed_answer, has_card_number,
                              says_goodbye, system_prompt)
 from ownline.speech import speakable
@@ -58,7 +59,7 @@ def test_digits_are_spoken_as_russian_words():
 
 def test_task_files_load_and_reach_the_prompt():
     for name in ("booking-ru", "booking-en"):
-        task = load_task(ROOT / "tasks" / f"{name}.toml")
+        task = load_task(EXAMPLES / f"{name}.toml")
         prompt = system_prompt(task)
         assert task.goal in prompt and all(f in prompt for f in task.facts + task.forbidden)
 
@@ -71,17 +72,16 @@ def test_bad_task(tmp_path):
 
 
 def test_dial_accepts_full_numbers_only():
-    assert dial.normalise("+1 (202) 555-0123") == "+12025550123"
+    assert normalise("+1 (202) 555-0123") == "+12025550123"
     for bad in ("112", "911", "+1202;555", "*100#", "call me"):
         with pytest.raises(ValueError):
-            dial.normalise(bad)
+            normalise(bad)
 
 
 def test_dial_refuses_without_a_terminal(monkeypatch):
-    monkeypatch.setattr("sys.argv", ["dial.py", "+12025550123"])
     monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
     monkeypatch.setattr("subprocess.run", lambda *a, **k: pytest.fail("must not dial"))
-    assert dial.main() == 2
+    assert cli.main(["dial", "+12025550123"]) == 2
 
 
 def test_device_lookup():

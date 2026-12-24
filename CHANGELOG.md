@@ -4,6 +4,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-24
+
+### Changed (breaking)
+
+- Installable package (src layout): one `ownline` command. `run.py`, `offline.py`, `diag.py`, `dial.py`, `call.sh` and `scripts/download_models.py` became `ownline agent / offline / diag / dial / setup`.
+- Models, calls, tasks and build products moved from the repository to XDG-style user directories; example tasks ship inside the package.
+- The agent now says at the start that it is an AI assistant calling on someone's behalf. `disclose = false` in a task turns that off.
+
+### Added
+
+- `ownline setup`, `ownline doctor`, `ownline init-task`.
+- LLM back ends: Anthropic API and any OpenAI-compatible endpoint (`OWNLINE_LLM`).
+- A reply that claims to be a human is replaced by the honest answer.
+- GitHub Actions CI on macOS.
+
+### Also
+
 - The agent follows the other side from Russian to English and back: replies, fixed phrases, fillers, voice and speech recognition. Only a full phrase switches it, not a single word, a name or a recorded message. Both voices are loaded before the call.
 - Optional `opening_ru` / `opening_en` in a task; without one the model translates `opening`.
 - `ownline call`: unattended call with automatic dialling and hang-up, JSON result; busy and voicemail detection.

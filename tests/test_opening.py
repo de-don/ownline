@@ -32,7 +32,7 @@ class Sink(FrameProcessor):
 
 
 def spoken(speaks_first: bool) -> list[str]:
-    brain = Brain(Task(language="ru", goal="x", opening="Здравствуйте!"), Llm(), None, Timing())
+    brain = Brain(Task(language="ru", goal="x", opening="Здравствуйте!", disclose=False), Llm(), None, Timing())
     sink = Sink()
 
     async def run():

@@ -1,4 +1,4 @@
 #!/bin/sh
+# From a checkout: `uv sync`, then this is the same as the installed `ownline`
 root=$(cd "$(dirname "$0")/.." && pwd)
-# keep the caller's directory, so a relative task path works
-PYTHONPATH="$root" exec "$root/.venv/bin/python" -m ownline "$@"
+exec "$root/.venv/bin/ownline" "$@"

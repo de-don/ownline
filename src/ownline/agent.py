@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
 """Talk on a call that is already dialled: audio from one CoreAudio device, speech to another. Ctrl-C ends.
 
-    .venv/bin/python run.py --task tasks/booking-ru.toml --llm haiku
+    ownline agent --task my-task
 
 By default the other side is taken from a process tap (--input tap) and the agent speaks into BlackHole 2ch,
-which has to be the call's microphone (see README).
+which has to be the call's microphone (see README). `ownline call` runs this for you.
 """
 import argparse
 import asyncio
@@ -14,14 +13,15 @@ import signal
 import sys
 import time
 
-import ownline  # noqa: F401  (environment, before the model libraries)
-from ownline.speech import STT_RATE
-from ownline.llm import make_llm
-from ownline.pipeline import FILLER_SECS, CallPipeline, setup_logging
-from ownline.record import Record, Track, save_recording
-from ownline.rules import system_prompt
-from ownline.task import load_task
-from ownline.transport import DeviceInput, DeviceOutput, Monitor, TapInput, check_devices, find_device
+from .llm import make_llm
+from .paths import task_file
+from .pipeline import FILLER_SECS, CallPipeline, setup_logging
+from .record import Record, Track, save_recording
+from .rules import system_prompt
+from .setup import missing_models
+from .speech import STT_RATE, TTS_RATE
+from .task import load_task
+from .transport import DeviceInput, DeviceOutput, Monitor, TapInput, check_devices, find_device
 
 
 def emit(path: str | None, event: str, **data) -> None:
@@ -35,10 +35,8 @@ async def call(args) -> None:
     import sounddevice as sd
     from pipecat.workers.runner import WorkerRunner
 
-    from ownline.speech import STT_RATE, TTS_RATE
-
     emit(args.events, "pid", pid=os.getpid())
-    task = load_task(args.task)
+    task = load_task(task_file(args.task))
     tap = args.input == "tap"
     source, sink = None if tap else find_device(args.input, "input"), find_device(args.output, "output")
     names = ["call audio (tap)" if tap else sd.query_devices(source)["name"], sd.query_devices(sink)["name"]]
@@ -121,10 +119,9 @@ async def call(args) -> None:
         print((directory / "summary.md").read_text())
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--task", help="task file (TOML)")
-    parser.add_argument("--llm", choices=("haiku", "local"), default="haiku")
+def arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--task", help="task file (TOML), or the name of one in the tasks directory")
+    parser.add_argument("--llm", help="claude (default), anthropic, openai or local; or set OWNLINE_LLM")
     parser.add_argument("--input", default="tap", help="\"tap\" (process tap) or a device with the other side's voice")
     parser.add_argument("--tap-process", default="", metavar="NAMES",
                         help="tap only these processes, e.g. avconferenced (default: everything except the agent)")
@@ -135,17 +132,20 @@ def main() -> None:
     parser.add_argument("--events", metavar="FILE", help="write what happens as JSON lines (for `ownline call`)")
     parser.add_argument("--list-devices", action="store_true")
     parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args()
+
+
+def main(args: argparse.Namespace) -> int:
     setup_logging(args.verbose)
     if args.list_devices:
         import sounddevice as sd
 
         print(sd.query_devices())
-        return
+        return 0
     if not args.task:
-        parser.error("--task is required")
+        print("--task is required", file=sys.stderr)
+        return 2
+    if missing := missing_models(load_task(task_file(args.task)).language == "ru"):
+        print(f"not set up ({', '.join(missing)}): run `ownline setup`", file=sys.stderr)
+        return 1
     asyncio.run(call(args))
-
-
-if __name__ == "__main__":
-    main()
+    return 0

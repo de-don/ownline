@@ -1,6 +1,6 @@
 """`ownline call`: one call from start to end with nobody at the Mac.
 
-This process drives the screen (Accessibility) and the audio devices; the agent itself (run.py) runs in a Terminal
+This process drives the screen (Accessibility) and the audio devices; the agent itself (`ownline agent`) runs in a Terminal
 window, which has the microphone permission, and reports through a file of JSON lines.
 """
 import fcntl
@@ -16,7 +16,10 @@ import time
 import uuid
 from pathlib import Path
 
-from . import ROOT, callui
+from . import callui
+from .llm import check_llm
+from .paths import BUILD, CALLS, DATA, MODELS, TASKS, private_directory
+from .task import load_task
 
 MIC, CALL_OUTPUT = "BlackHole 2ch", "BlackHole 16ch"
 READY_SECS = 240        # loading the models, the first time with a permission dialog
@@ -136,15 +139,26 @@ def switch(kind: str, name: str | None = None) -> str:
     return done.stdout.strip()
 
 
+# What the agent in Terminal needs from this environment
+FORWARDED = ("OWNLINE_", "XDG_", "HF_", "ANTHROPIC_", "OPENAI_")
+
+
 def agent_script(mark: str, work: Path, task: Path, monitor: str | None, extra: list[str]) -> str:
-    """The .command file Terminal runs."""
+    """The .command file Terminal runs. The environment, which may hold API keys, goes through a private file that
+    the script deletes as soon as it has read it."""
     q = shlex.quote
-    keep = {k: v for k, v in os.environ.items() if k == "PATH" or k == "CLAUDE_CONFIG_DIR" or k.startswith("OWNLINE_")}
-    args = [str(ROOT / ".venv" / "bin" / "python"), str(ROOT / "run.py"), "--task", str(task), "--llm", "haiku",
-            "--output", MIC, "--events", str(work / "events.jsonl"), *(["--monitor", monitor] if monitor else []), *extra]
+    keep = {k: v for k, v in os.environ.items()
+            if k in ("PATH", "CLAUDE_CONFIG_DIR") or k.startswith(FORWARDED)}
+    # absolute, as the agent runs in another directory
+    keep.update(OWNLINE_DATA=str(DATA), OWNLINE_MODELS=str(MODELS), OWNLINE_CALLS=str(CALLS), OWNLINE_TASKS=str(TASKS))
+    environment = work / "env.sh"
+    environment.touch(mode=0o600)
+    environment.write_text("".join(f"export {k}={q(v)}\n" for k, v in keep.items()))
+    args = [sys.executable, "-m", "ownline", "agent", "--task", str(task), "--output", MIC,
+            "--events", str(work / "events.jsonl"), *(["--monitor", monitor] if monitor else []), *extra]
     return "\n".join([
-        "#!/bin/sh", f"printf '\\033]0;{mark}\\007'", *(f"export {k}={q(v)}" for k, v in keep.items()),
-        f"cd {q(str(ROOT))}", f"{shlex.join(args)} 2>&1 | tee -i {q(str(work / 'agent.log'))}",
+        "#!/bin/sh", f"printf '\\033]0;{mark}\\007'", f". {q(str(environment))}; rm -f {q(str(environment))}",
+        f"cd {q(str(work))}", f"{shlex.join(args)} 2>&1 | tee -i {q(str(work / 'agent.log'))}",
         f"""echo '{{"event": "exit"}}' >> {q(str(work / 'events.jsonl'))}""", ""])
 
 
@@ -171,8 +185,14 @@ def result_of(directory: str | None) -> dict:
     return {"call_dir": str(d), **found}
 
 
-def preflight() -> str | None:
+def preflight(russian: bool = False) -> str | None:
     """Why no call can be made now, or None."""
+    from .setup import missing_models
+
+    if missing := missing_models(russian):
+        return f"not set up ({', '.join(missing)}): run `ownline setup`"
+    if error := check_llm():
+        return error
     state = callui.run("state")
     if not state.get("trusted"):
         return ("no Accessibility access: allow the app that runs `ownline` in System Settings > "
@@ -191,12 +211,17 @@ def preflight() -> str | None:
 
 def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: bool = False) -> dict:
     callui.build()
-    lock = open(ROOT / "build" / "call.lock", "w")
+    private_directory(BUILD)
+    lock = open(BUILD / "call.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return {"outcome": "refused", "error": "another `ownline call` is running"}
-    if error := preflight():
+    try:
+        error = preflight(load_task(task).language == "ru")
+    except FileNotFoundError as e:
+        error = f"{e.filename} not found: run `ownline doctor`"
+    if error:
         return {"outcome": "refused", "error": error}
 
     mark = f"ownline-{uuid.uuid4().hex[:8]}"

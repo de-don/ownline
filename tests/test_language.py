@@ -100,7 +100,7 @@ def talk(task, turns, **kwargs):
     return brain, llm, switched, sink.said
 
 
-RU = dict(language="ru", goal="x", opening="Здравствуйте!")
+RU = dict(language="ru", goal="x", opening="Здравствуйте!", disclose=False)
 ENGLISH = "Good evening, how can I help you?"
 
 
@@ -129,7 +129,7 @@ def test_switch_stays_and_comes_back():
 
 
 def test_english_task_switches_to_russian():
-    brain, llm, switched, said = talk(Task(language="en", goal="x", opening="Hi!", opening_ru="Привет!"),
+    brain, llm, switched, said = talk(Task(language="en", goal="x", opening="Hi!", opening_ru="Привет!", disclose=False),
                                       ["Добрый вечер, чем я могу вам помочь?"])
     assert switched == ["ru"] and said == ["Привет!"]
 

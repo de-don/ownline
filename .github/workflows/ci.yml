@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12
+      - run: uv run pytest -q
+      - run: uv build
+      - name: Install the wheel into a clean environment
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/clean"
+          uv pip install --python "$RUNNER_TEMP/clean/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/clean/bin:$PATH" OWNLINE_DATA="$RUNNER_TEMP/data" OWNLINE_TASKS="$RUNNER_TEMP/tasks"
+          ownline --help
+          ownline init-task ci
+          ownline setup --no-models          # the Swift sources compile from the installed package
+          # a runner has no BlackHole or iPhone: doctor must report that, not crash
+          code=0; ownline doctor --no-permissions > doctor.txt || code=$?
+          cat doctor.txt
+          test "$code" = 1
+          grep -q "FAIL  BlackHole 2ch" doctor.txt
+          ! grep -q Traceback doctor.txt

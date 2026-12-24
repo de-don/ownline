@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Run during a live call : who plays and records audio, what the tap and BlackHole carry, and a
 test tone into the agent's output. Changes nothing: no devices are switched, nothing is dialled.
 
-    .venv/bin/python diag.py               # from a terminal that has microphone access
+    ownline diag               # from a terminal that has microphone access
 """
 import argparse
 import threading
@@ -11,9 +10,9 @@ import time
 import numpy as np
 import sounddevice as sd
 
-from ownline.calltap import CallTap, call_processes
-from ownline.ringback import is_ringback
-from ownline.transport import find_device
+from .calltap import CallTap, call_processes
+from .ringback import is_ringback
+from .transport import find_device
 
 RATE = 48000
 
@@ -41,14 +40,14 @@ class Level:
         return peak, data
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--seconds", type=float, default=20)
     parser.add_argument("--output", default="BlackHole 2ch", help="where the agent speaks")
     parser.add_argument("--tone-at", type=float, nargs="*", default=[5, 12], help="seconds; each tone lasts 2 s")
     parser.add_argument("--tap-process", default="")
-    args = parser.parse_args()
 
+
+def main(args: argparse.Namespace) -> int:
     print(time.strftime("%F %T"), "devices:")
     print(sd.query_devices())
     levels = {"tap": Level()}
@@ -146,7 +145,4 @@ def main() -> None:
         print("  The tap is silent. If a call or other sound was playing, CallTap lacks the system audio recording "
               "permission, or the call audio stayed on the iPhone.")
     print(f"tone on '{args.output}': peak {db(played)} dB (expected about -10)")
-
-
-if __name__ == "__main__":
-    main()
+    return 0

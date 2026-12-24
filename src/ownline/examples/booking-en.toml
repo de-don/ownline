@@ -8,4 +8,4 @@ facts = [
 ]
 forbidden = ["Ordering food in advance."]
 opening = "Hi! I'd like to book a table for two on Friday at seven pm. Is that possible?"
-phone = ""   # used by dial.py; copy this file to tasks/private-<name>.toml before filling it in
+phone = ""   # `ownline init-task NAME` makes your own task

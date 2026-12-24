@@ -3,11 +3,12 @@ import json
 import re
 import subprocess
 
-from . import ROOT
 from .calltap import CALL_PROCESSES
+from .swift import stale, swiftc
+from .paths import BUILD, NATIVE
 
-SOURCE = ROOT / "native" / "callui.swift"
-BINARY = ROOT / "build" / "callui"
+SOURCE = NATIVE / "callui.swift"
+BINARY = BUILD / "callui"
 
 # Labels of the macOS UI; English and Russian
 CONFIRM_TEXTS = ("Click to Call", "Нажмите, чтобы позвонить")
@@ -17,10 +18,10 @@ END_LABELS = ("End", "End Call", "Hang Up", "Завершить", "Отбой")
 
 
 def build() -> None:
-    if BINARY.exists() and BINARY.stat().st_mtime >= SOURCE.stat().st_mtime:
-        return
-    BINARY.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["swiftc", "-O", "-o", str(BINARY), str(SOURCE)], check=True)
+    stamp = BUILD / "callui.sha256"
+    if digest := stale(SOURCE, BINARY, stamp):
+        swiftc(SOURCE, BINARY)
+        stamp.write_text(digest)
 
 
 def run(*args: str) -> dict:

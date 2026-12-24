@@ -10,8 +10,8 @@ import re
 import statistics
 import time
 
-import ownline
 from ownline.llm import make_llm
+from ownline.paths import EXAMPLES, OUT
 from ownline.rules import system_prompt
 from ownline.task import load_task
 
@@ -25,8 +25,8 @@ TURNS = ["Салон красоты «Локон», здравствуйте!",
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--llm", choices=("haiku", "local"), required=True)
-    parser.add_argument("--task", default=str(ownline.ROOT / "tasks" / "booking-ru.toml"))
+    parser.add_argument("--llm", required=True)
+    parser.add_argument("--task", default=str(EXAMPLES / "booking-ru.toml"))
     args = parser.parse_args()
     llm = make_llm(args.llm, system_prompt(load_task(args.task)))
     started = time.monotonic()
@@ -52,9 +52,8 @@ async def main() -> None:
     if rows:
         med = {k: round(statistics.median(r[k] for r in rows), 3) for k in ("ttft", "first_sentence", "total")}
         print("median:", med, "requests:", llm.requests)
-        out = ownline.ROOT / "out"
-        out.mkdir(exist_ok=True)
-        (out / f"bench-{args.llm}.json").write_text(json.dumps({"median": med, "turns": rows}, ensure_ascii=False, indent=1))
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / f"bench-{args.llm}.json").write_text(json.dumps({"median": med, "turns": rows}, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

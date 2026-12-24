@@ -11,4 +11,4 @@ forbidden = [
   "Называть адрес.",
 ]
 opening = "Здравствуйте! Хочу записаться на мужскую стрижку в пятницу после двух. Есть свободное время?"
-phone = ""   # used by dial.py; copy this file to tasks/private-<name>.toml before filling it in
+phone = ""   # `ownline init-task NAME` makes your own task

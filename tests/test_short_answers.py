@@ -43,7 +43,7 @@ class Sink(FrameProcessor):
 
 
 def run(frames, opening=""):
-    brain = Brain(Task(language="ru", goal="x", opening=opening), Llm(), Record(), Timing(), nudge_secs=0.2)
+    brain = Brain(Task(language="ru", goal="x", opening=opening, disclose=False), Llm(), Record(), Timing(), nudge_secs=0.2)
     sink = Sink()
 
     async def go():
@@ -83,7 +83,7 @@ def test_their_speech_stops_the_prompt():
         pass
 
     brain_frames = [BotStoppedSpeakingFrame(), VADUserStartedSpeakingFrame()]
-    brain = Brain(Task(language="ru", goal="x"), Llm(), Record(), Timing(), nudge_secs=1.0)
+    brain = Brain(Task(language="ru", goal="x", disclose=False), Llm(), Record(), Timing(), nudge_secs=1.0)
     sink = Sink()
 
     async def go():

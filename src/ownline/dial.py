@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Dial a number through the iPhone (Continuity). For a person at a terminal only: it asks to type CALL.
 
-    .venv/bin/python dial.py --task tasks/booking-ru.toml
-    .venv/bin/python dial.py +12025550123
+    ownline dial --task my-task
+    ownline dial +12025550123
 
 macOS then shows its own confirmation; the call starts when you click "Call" there.
 """
@@ -10,25 +9,26 @@ import argparse
 import subprocess
 import sys
 
-from ownline.phone import normalise
+from .paths import task_file
+from .phone import normalise
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("number", nargs="?")
-    parser.add_argument("--task", help="take `phone` from this task file")
-    args = parser.parse_args()
+    parser.add_argument("--task", help="take `phone` from this task")
+
+
+def main(args: argparse.Namespace) -> int:
     number = args.number
     if not number and args.task:
-        from ownline.task import load_task
+        from .task import load_task
 
-        number = load_task(args.task).phone
-    if not number:
-        parser.error("give a number, or a task file with `phone`")
+        number = load_task(task_file(args.task)).phone
     try:
-        number = normalise(number)
+        number = normalise(number or "")
     except ValueError as e:
-        parser.error(str(e))
+        print(e, file=sys.stderr)
+        return 2
     if not sys.stdin.isatty():
         print("refused: dialling needs a person at a terminal", file=sys.stderr)
         return 2
@@ -38,7 +38,3 @@ def main() -> int:
     subprocess.run(["/usr/bin/open", f"tel://{number}"], check=True)
     print("Opened. Press Call in the macOS dialog. Hang up by hand.")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

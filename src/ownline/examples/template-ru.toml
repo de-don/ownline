@@ -1,0 +1,15 @@
+# A task for one call. `ownline call NAME` places a REAL call to `phone`.
+language = "ru"                    # needs `ownline setup --ru` (non-commercial voice)
+goal = "Записать на стрижку в пятницу после двух часов дня."
+on_behalf_of = ""                  # кого представляет агент, в родительном падеже: "Ивана"
+facts = [                          # the only things the agent may state
+  "Имя для записи: ...",
+  "Подходит пятница, любое время после 14:00.",
+]
+forbidden = ["Соглашаться на дополнительные услуги."]
+opening = "Здравствуйте! Хочу записаться на стрижку в пятницу после двух. Есть свободное время?"
+phone = ""                         # full number, e.g. +12025550123
+
+# The agent says at the start that it is an AI assistant calling on someone's behalf.
+# `disclose = false` turns that off. The law may require it (e.g. EU AI Act Article 50): you are responsible.
+# It still never claims to be human.
