@@ -10,7 +10,7 @@ from test_language import talk
 
 RU = dict(language="ru", goal="x", opening="Здравствуйте! Хочу записаться.", on_behalf_of="Ивана")
 EN = dict(language="en", goal="x", opening="Hi! A table for two?", on_behalf_of="Alex")
-SAID_RU = "Здравствуйте! Это ассистент с искусственным интеллектом, звоню по поручению Ивана. Хочу записаться."
+SAID_RU = "Здравствуйте! Это ИИ-ассистент, звоню по поручению Ивана. Хочу записаться."
 
 
 def test_the_opening_discloses_by_default():

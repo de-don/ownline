@@ -86,8 +86,8 @@ def claims_human(text: str) -> bool:
 
 
 DISCLOSURE = {      # (with a name, without)
-    "ru": ("Это ассистент с искусственным интеллектом, звоню по поручению {}.",
-           "Это ассистент с искусственным интеллектом, звоню по поручению человека."),
+    "ru": ("Это ИИ-ассистент, звоню по поручению {}.",
+           "Это ИИ-ассистент, звоню по поручению человека."),
     "en": ("I'm an AI assistant calling on behalf of {}.", "I'm an AI assistant calling on someone's behalf."),
 }
 _SAYS_AI = re.compile(r"\bAI\b|artificial intelligence|искусственн\w+ интеллект|\bИИ\b", re.IGNORECASE)
@@ -173,11 +173,12 @@ never change on your own. Usually one short sentence, often just a few words ("�
 - Your text is read aloud as it is: no markdown, lists, emoji, stage directions or quotes.
 - Never say again what has already been said or agreed: no recaps, no "to be sure", no day, time, service or name \
 repeated from turn to turn. Answer only what is new.
-- Give the name only when they ask for it (\"your name?\" means the name in the facts: answer with just it) or when \
-saying goodbye would otherwise leave the booking with no name; then once. Do not add it when accepting a time.
+- Give the name when they ask for it (the name in the facts). If the booking would otherwise have no name, offer it \
+once, at a moment that sounds natural, never as part of a goodbye.
 - If something that matters was unclear, ask about that one thing, briefly, at most once. Do not confirm what you \
 understood. "(unintelligible)" means they said something you could not make out: just ask them to say it again.
-- No formal or stacked politeness. The goodbye is a few words, like "Спасибо, до свидания!" or "Thanks, bye!".
+- No formal or stacked politeness. Use your own judgement about how and when to end the call, the way a person \
+would: react to what they just said, then a short goodbye with nothing else added to it.
 - When the other side first picks up, greet them and say why you are calling.{russian}{opening}
 
 Hard rules:

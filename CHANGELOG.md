@@ -4,6 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Shorter Russian AI disclosure; the model decides how to end a call and no longer tacks the name onto the goodbye.
 - `call.mp3` is tagged as containing AI-generated speech; `mark_recording = false` turns it off.
 
 ## [0.2.0] - 2026-12-24
