@@ -7,19 +7,10 @@
 macOS then shows its own confirmation; the call starts when you click "Call" there.
 """
 import argparse
-import re
 import subprocess
 import sys
 
-
-def normalise(number: str) -> str:
-    """The number as tel: needs it, or ValueError. Short (emergency, premium) numbers are refused."""
-    if re.search(r"[^\d+\s()\-.]", number):
-        raise ValueError(f"not a phone number: {number!r}")
-    digits = re.sub(r"[^\d+]", "", number)
-    if not re.fullmatch(r"\+?\d{7,15}", digits):
-        raise ValueError(f"not a full phone number (7-15 digits, short numbers are refused): {number!r}")
-    return digits
+from ownline.phone import normalise
 
 
 def main() -> int:

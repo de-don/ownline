@@ -11,7 +11,7 @@ from pipecat.transports.base_output import BaseOutputTransport
 from pipecat.transports.base_transport import TransportParams
 
 from .calltap import CallTap, call_processes
-from .ringback import AnswerDetector, Resampler, is_ringback
+from .ringback import AnswerDetector, BusyDetector, Resampler, is_ringback
 from .speech import STT_RATE, TTS_RATE
 
 CHUNK = STT_RATE // 50             # 20 ms
@@ -139,11 +139,12 @@ class TapInput(BaseInputTransport):
     """The other side of the call, from what the call process plays (CallTap), whatever device it plays on."""
 
     def __init__(self, include: str = "", monitor: Monitor | None = None, on_call=None, on_ringback=None,
-                 on_answered=None) -> None:
+                 on_answered=None, on_busy=None, on_permission=None) -> None:
         super().__init__(params())
         self._include, self._monitor, self._tap = include, monitor, None
         self._on_call, self._on_ringback = on_call, on_ringback      # called on the event loop
         self._on_answered = on_answered
+        self._on_busy, self._on_permission = on_busy, on_permission
         self._in_call = False
         self.peak = 0.0
 
@@ -156,9 +157,10 @@ class TapInput(BaseInputTransport):
         pending = bytearray()
         block: list[np.ndarray] = []
         detector, answered = AnswerDetector(), False
+        busy, told_busy = BusyDetector(), False
 
         def audio(data: bytes) -> None:
-            nonlocal resampler, answered
+            nonlocal resampler, answered, told_busy
             samples = np.frombuffer(data, dtype=np.float32)
             if resampler is None:
                 if not self._tap or not self._tap.rate:      # the constructor has not returned yet
@@ -174,6 +176,10 @@ class TapInput(BaseInputTransport):
                     answered = True
                     if self._on_answered:
                         loop.call_soon_threadsafe(self._on_answered)
+                if self._in_call and not told_busy and busy.feed(joined, self._tap.rate):
+                    told_busy = True
+                    if self._on_busy:
+                        loop.call_soon_threadsafe(self._on_busy)
                 block.clear()
             pcm = (np.clip(resampler.feed(samples), -1, 1) * 32767).astype(np.int16)
             pending.extend(pcm.tobytes())
@@ -197,6 +203,8 @@ class TapInput(BaseInputTransport):
                           "Audio Recording. Do not dial before that. ***", flush=True)
                 else:
                     print("System audio recording allowed.", flush=True)
+                if self._on_permission:
+                    loop.call_soon_threadsafe(self._on_permission, asked)
             if not self._in_call and (found := call_processes(state)):
                 self._in_call = True
                 if self._on_call:

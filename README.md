@@ -1,6 +1,6 @@
 # ownline
 
-An AI voice agent that talks on phone calls placed through **your own iPhone**, from your Mac (Continuity). Your number, your SIM, no telephony provider. A person dials and hangs up; the agent does the talking while you listen.
+An AI voice agent that talks on phone calls placed through **your own iPhone**, from your Mac (Continuity). Your number, your SIM, no telephony provider. `ownline call task.toml` dials, talks and hangs up; you can listen or walk away.
 
 [Русская версия](README.ru.md)
 
@@ -25,9 +25,8 @@ mkdir -p build && swiftc -O native/vpio_probe.swift -o build/vpio_probe && build
 
 ## Limitations
 
-- **It cannot hang up.** When it says goodbye it asks you to hang up.
-- It does not dial by itself: `dial.py` needs you to type `CALL` and then confirm in the macOS dialog.
-- It cannot press keypad buttons, so no voice menus; answering machines are not handled.
+- **Unattended mode is new**: dialling and finding the buttons are checked without a call; hanging up has not been run on a live call yet. Stay by the iPhone for the first one.
+- It cannot press keypad buttons, so no voice menus. Busy tone and voicemail detection are heuristics.
 - The tap hears everything the Mac plays except the agent. Close other sound sources, or pass `--tap-process avconferenced`.
 - Languages: English and Russian.
 - Guardrails against invented facts and unwanted agreements are a prompt and a model. They can fail: listen to the call.
@@ -68,10 +67,20 @@ To talk to it yourself, wear headphones:
 
 1. Copy a task to `tasks/private-<name>.toml` (ignored by git): `goal`, the only `facts` it may state, `forbidden` things, `opening`, `phone`.
 2. Call your own second phone first.
-3. `./call.sh tasks/private-<name>.toml` and wait for `READY`.
-4. In another terminal: `.venv/bin/python dial.py --task tasks/private-<name>.toml`.
-5. In FaceTime, the Video > Microphone menu should be "Use System Setting" or BlackHole 2ch.
-6. Listen. If anything goes wrong, press Ctrl-C and speak yourself, or hang up.
+3. `bin/ownline call tasks/private-<name>.toml`. **This places a real call, with no confirmation.**
+
+It switches the audio devices, starts the agent in a Terminal window (for the microphone permission), opens `tel:`, presses **Call** through the Accessibility API, hangs up after the goodbye (or on voicemail, busy, `--answer-timeout` 45 s, `--max-duration` 300 s), restores the devices, closes the window and prints JSON:
+
+```json
+{"outcome": "completed", "answered": true, "hangup_verified": true, "duration_secs": 62,
+ "call_dir": "...", "transcript": "...", "summary_path": "...", "recording": "...", "summary": "..."}
+```
+
+Outcomes: `completed`, `remote_hangup`, `not_answered`, `no_answer`, `busy`, `voicemail`, `max_duration`, `call_not_started`, `agent_failed`, `interrupted`, `dry_run`, `refused`, `failed`. `--dry-run` does everything except the call: it finds the button and presses Cancel.
+
+The app that runs `ownline` needs **Accessibility** access. Hanging up presses **End** on the FaceTime call banner; if that fails it quits the FaceTime app. No daemon is killed. It counts as hung up only when the button and the call audio are both gone; otherwise it says so aloud. Keep the screen unlocked. `kill -9` of `ownline` leaves the call on.
+
+By hand: `./call.sh tasks/private-<name>.toml`, then `dial.py`, and hang up yourself.
 
 Transcript, recording of both sides and summary go to `calls/<date>/`. During a call, `.venv/bin/python diag.py` shows which processes use which audio devices and plays a test tone into the agent's output (the other side hears it).
 

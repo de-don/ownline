@@ -8,6 +8,7 @@ which has to be the call's microphone (see README).
 """
 import argparse
 import asyncio
+import json
 import os
 import signal
 import sys
@@ -23,12 +24,20 @@ from ownline.task import load_task
 from ownline.transport import DeviceInput, DeviceOutput, Monitor, TapInput, check_devices, find_device
 
 
+def emit(path: str | None, event: str, **data) -> None:
+    """Tell `ownline call`, which waits for the call to end, what happens here."""
+    if path:
+        with open(path, "a") as f:
+            f.write(json.dumps({"event": event, **data}) + "\n")
+
+
 async def call(args) -> None:
     import sounddevice as sd
     from pipecat.workers.runner import WorkerRunner
 
     from ownline.speech import STT_RATE, TTS_RATE
 
+    emit(args.events, "pid", pid=os.getpid())
     task = load_task(args.task)
     tap = args.input == "tap"
     source, sink = None if tap else find_device(args.input, "input"), find_device(args.output, "output")
@@ -59,6 +68,7 @@ async def call(args) -> None:
 
     def answered() -> None:
         print("Answered", flush=True)
+        emit(args.events, "answered")
         pipeline.brain.answered()
 
     start = time.monotonic()                                    # both sides of the recording count from here
@@ -73,7 +83,8 @@ async def call(args) -> None:
 
     heard = TapInput(args.tap_process, Keep(), on_call=call_started,
                      on_ringback=lambda: pipeline.brain.ringback(),
-                     on_answered=answered) if tap else \
+                     on_answered=answered, on_busy=lambda: emit(args.events, "busy"),
+                     on_permission=lambda state: emit(args.events, "tap", permission=state)) if tap else \
         DeviceInput(source, Keep())
     worker = pipeline.worker(heard, DeviceOutput(sink, monitors[1] if monitors else None))
     runner = WorkerRunner(handle_sigint=False)
@@ -85,6 +96,7 @@ async def call(args) -> None:
     @worker.event_handler("on_pipeline_started")
     async def ready(*_):
         print(f"READY. Listening to '{names[0]}', speaking into '{names[1]}'. Dial now. Ctrl-C ends.", flush=True)
+        emit(args.events, "ready", dir=str(record.dir))
 
     # What really reaches the call's microphone, to tell our own stutter from the line's
     # latency: it only records, so give its Python callback time to get the GIL
@@ -94,11 +106,13 @@ async def call(args) -> None:
     try:
         await runner.run()
     finally:
+        brain = pipeline.brain
+        emit(args.events, "over", reason="voicemail" if brain.voicemail else "goodbye" if brain.ended else "stopped")
         probe.close()
         await pipeline.llm.close()
         for m in filter(None, monitors):
             m.close()
-        if pipeline.brain.ended:
+        if pipeline.brain.ended and not args.events:
             print("\a*** The agent said goodbye: HANG UP NOW (it cannot do that itself) ***")
         factory = None if args.no_summary else (lambda system: make_llm(args.llm, system))
         directory = await record.finish(factory, {"ru": "Russian", "en": "English"}[task.language])
@@ -118,6 +132,7 @@ def main() -> None:
     parser.add_argument("--monitor", help="also play the call here, for you to listen")
     parser.add_argument("--filler-after", type=float, default=FILLER_SECS, metavar="SECONDS")
     parser.add_argument("--no-summary", action="store_true", help="keep the transcript only (saves one LLM request)")
+    parser.add_argument("--events", metavar="FILE", help="write what happens as JSON lines (for `ownline call`)")
     parser.add_argument("--list-devices", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()

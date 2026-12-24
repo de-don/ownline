@@ -36,6 +36,18 @@ _ASKS_FOR_CARD = re.compile(
     r"номер[\w\s]{0,12}карт|данные карт|реквизиты карт|трехзначный код|трёхзначный код|\bcvv\b|\bcvc\b"
     r"|card (number|details)|security code|credit card", re.IGNORECASE)
 
+_VOICEMAIL = re.compile(
+    r"оставьте (свое |своё |ваше )?сообщение|после (звукового )?сигнала|голосов(ой|ую) (ящик|почт)"
+    r"|абонент (временно )?(не ?доступен|не отвечает)|вызываемый абонент"
+    r"|voice ?mail|leave (a |your )?message|(after|at) the (tone|beep)|mailbox (is )?full"
+    r"|(person|number|subscriber) you('ve| have)? (are )?(called|calling|dialled|dialed)", re.IGNORECASE)
+
+
+def is_voicemail(text: str) -> bool:
+    """An answering machine or a network announcement, not a person."""
+    return bool(_VOICEMAIL.search(text))
+
+
 _FAREWELL = re.compile(r"до свидания|до встречи|всего доброго|всего хорошего|хорошего (вам )?(дня|вечера)|\bпока\b"
                        r"|\bgood ?bye\b|\bbye\b|have a (good|nice|great) (day|evening|one|night)", re.IGNORECASE)
 

@@ -6,13 +6,13 @@ from scipy.signal import firwin, lfilter
 _LOW, _HIGH = 380.0, 500.0
 
 
-def is_ringback(samples: np.ndarray, rate: int, floor: float = 0.003) -> bool:
+def is_ringback(samples: np.ndarray, rate: int, floor: float = 0.003, high: float = _HIGH) -> bool:
     """True when nearly all the energy of an audible block sits in the ringback band. Speech spreads wider."""
     if len(samples) < rate // 10 or np.sqrt(np.mean(samples ** 2)) < floor:
         return False
     power = np.abs(np.fft.rfft(samples * np.hanning(len(samples)))) ** 2
     hz = np.fft.rfftfreq(len(samples), 1 / rate)
-    return bool(power[(hz >= _LOW) & (hz <= _HIGH)].sum() > 0.9 * power.sum())
+    return bool(power[(hz >= _LOW) & (hz <= high)].sum() > 0.9 * power.sum())
 
 
 # Before the answer the tap gives zeros (or under -95 dBFS); an answered line has noise at -30 ... -85 dBFS
@@ -34,6 +34,27 @@ class AnswerDetector:
             return False
         self._recent = [*self._recent, live][-10:]
         return sum(self._recent) >= 3
+
+
+class BusyDetector:
+    """A busy tone: short tones and short pauses in turn (about 0.5 s each). Ringback pauses for seconds."""
+
+    def __init__(self) -> None:
+        self._runs: list[list] = []          # [tone?, blocks], newest last
+
+    def feed(self, block: np.ndarray, rate: int) -> bool:
+        """`block`: 200 ms. True after about 4 s of the busy rhythm."""
+        tone = is_ringback(block, rate, high=650.0)          # up to the US 480+620 Hz
+        if not tone and np.sqrt(np.mean(block ** 2)) >= 0.003:
+            self._runs.clear()               # some other sound
+            return False
+        if self._runs and self._runs[-1][0] == tone:
+            self._runs[-1][1] += 1
+        else:
+            self._runs.append([tone, 1])
+        if self._runs[-1][1] > 4:            # a second of tone or silence is not busy
+            self._runs.clear()
+        return sum(t for t, _ in self._runs) >= 4 and sum(n for _, n in self._runs) >= 20
 
 
 class Resampler:

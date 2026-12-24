@@ -38,7 +38,7 @@ from pipecat.utils.time import time_now_iso8601
 
 from .gate import Gate, GatedSilero
 from .record import Record
-from .rules import PHRASES, Marker, fixed_answer, has_card_number, says_goodbye, system_prompt
+from .rules import PHRASES, Marker, fixed_answer, has_card_number, is_voicemail, says_goodbye, system_prompt
 from .speech import TTS_RATE, UNCLEAR, Parakeet, Voice, from_pcm16, to_pcm16
 from .task import Task
 
@@ -137,6 +137,8 @@ class Brain(FrameProcessor):
         self._nudged = False           # once, until something intelligible arrives
         self._thinking = False         # a reply is on its way: the silence is ours
         self.ended = False
+        self.voicemail = False
+        self._heard = 0                # their intelligible turns
         self._seen = 0                 # messages of the context already dealt with
         self._opening = task.opening
         self._fillers: list[str] = []
@@ -231,6 +233,12 @@ class Brain(FrameProcessor):
         heard = clear
         self._asked_repeat = self._nudged = False
         self.record.add("them", heard)
+        self._heard += 1
+        if self._heard <= 3 and is_voicemail(heard):     # later it is more likely a person talking about messages
+            self.record.add("system", "voicemail or announcement: ending without a word")
+            self.ended = self.voicemail = True
+            await self.push_frame(EndWorkerFrame(), FrameDirection.DOWNSTREAM)
+            return
         self.timing.mark("llm_start")
         fixed = fixed_answer(self.task, heard)
         if fixed is None and self._opening:
