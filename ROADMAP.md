@@ -2,7 +2,7 @@
 
 ## Next
 
-- [ ] Verify automatic hang-up on a live call.
+- [x] Verify automatic hang-up on a live call.
 - [ ] Switch language mid-call: if the other side speaks English to a Russian task (or the reverse), answer in that language with its voice until the end of the call. Switch on a full phrase, not on a single word or noise.
 - [ ] Verify an English call live (tested offline only).
 - [ ] First real call to a business.

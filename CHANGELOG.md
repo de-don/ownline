@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 - `ownline call`: unattended call with automatic dialling and hang-up, JSON result; busy and voicemail detection.
-- Hang-up is not yet verified on a live call.
+- Automatic hang-up verified on a live call (macOS 15.7).
 - `ROADMAP.md`.
 
 ## [0.1.0] - 2026-12-24
