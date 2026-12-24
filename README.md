@@ -1,5 +1,9 @@
 # ownline
 
+[![ownline demo: a scripted table booking call](https://raw.githubusercontent.com/de-don/ownline/main/docs/demo.gif)](https://github.com/de-don/ownline/releases/download/v0.2.0/ownline-demo.mp4)
+
+*Scripted demo, synthetic voices: not a recording of a real call. [Watch with sound (MP4, 2.5 MB)](https://github.com/de-don/ownline/releases/download/v0.2.0/ownline-demo.mp4).*
+
 An AI voice agent that talks on phone calls placed through **your own iPhone**, from your Mac (Continuity). Your number, your SIM, no telephony provider. `ownline call NAME` dials, talks and hangs up; you can listen or walk away.
 
 [Русская версия](https://github.com/de-don/ownline/blob/main/README.ru.md)

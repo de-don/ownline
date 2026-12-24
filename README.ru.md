@@ -1,5 +1,9 @@
 # ownline
 
+[![Демо ownline: постановочный звонок с бронью столика](https://raw.githubusercontent.com/de-don/ownline/main/docs/demo.gif)](https://github.com/de-don/ownline/releases/download/v0.2.0/ownline-demo.mp4)
+
+*Постановочное демо с синтезированными голосами, не запись настоящего звонка (на английском). [Смотреть со звуком (MP4, 2,5 МБ)](https://github.com/de-don/ownline/releases/download/v0.2.0/ownline-demo.mp4).*
+
 Голосовой ИИ-агент, который разговаривает по телефону через **ваш собственный iPhone** с вашего Mac (Continuity). Ваш номер и SIM, без телефонного провайдера. `ownline call NAME` сам набирает, разговаривает и кладёт трубку; можно слушать, а можно отойти.
 
 [English version](https://github.com/de-don/ownline/blob/main/README.md)
