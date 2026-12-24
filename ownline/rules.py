@@ -1,6 +1,7 @@
 """The system prompt, the fixed phrases, and the checks that do not depend on the model behaving."""
 import re
 
+from .language import LANGUAGES
 from .task import Task
 
 END = "[END]"
@@ -73,9 +74,9 @@ def has_card_number(text: str) -> bool:
     return bool(_CARD_DIGITS.search(text))
 
 
-def fixed_answer(task: Task, heard: str) -> str | None:
+def fixed_answer(language: str, heard: str) -> str | None:
     """The reply that must be exactly this, whatever the model would say."""
-    phrases = PHRASES[task.language]
+    phrases = PHRASES[language]
     if asks_if_human(heard):
         return phrases["honest"]
     if asks_for_card(heard):
@@ -83,15 +84,30 @@ def fixed_answer(task: Task, heard: str) -> str | None:
     return None
 
 
+def switch_note(language: str) -> str:
+    """Told to the model when the other side changes language."""
+    cyrillic = " Use Cyrillic only, names and numbers included, and masculine forms." if language == "ru" else ""
+    return (f"They now speak {LANGUAGES[language]}. From now on reply in {LANGUAGES[language]} only, until another "
+            f"note says otherwise.{cyrillic} If they have not yet heard in this language why you are calling, "
+            "say it briefly")
+
+
+def opening_note(task: Task, language: str) -> str:
+    return (f"your opening line has NOT been said. Begin this reply with it, translated into {LANGUAGES[language]}: "
+            f'"{task.opening}"')
+
+
 def system_prompt(task: Task) -> str:
-    language = {"ru": "Russian", "en": "English"}[task.language]
+    language = LANGUAGES[task.language]
+    other = LANGUAGES["en" if task.language == "ru" else "ru"]
     facts = "\n".join(f"- {x}" for x in task.facts) or "- (none)"
     forbidden = "".join(f"\n- {x}" for x in task.forbidden)
-    russian = ("\nYou are a man: use masculine forms (\"я хотел\", \"я уточнил\"). Write numbers, dates and times "
-               "as Russian words. Use Cyrillic only.") if task.language == "ru" else ""
+    russian = ("\nWhenever you speak Russian: you are a man, use masculine forms (\"я хотел\", \"я уточнил\"); "
+               "write numbers, dates and times as Russian words; use Cyrillic only.")
     who = f"You are calling on behalf of {task.on_behalf_of}." if task.on_behalf_of else \
         "You are calling on behalf of another person."
-    opening = f"\nYour first reply has already been said for you: \"{task.opening}\"" if task.opening else ""
+    opening = (f"\nYour first reply is said for you: \"{task.opening}\" (unless a NOTE says it has not been said)"
+               if task.opening else "")
     return f"""You are on a live outgoing phone call. YOU called them; the user messages are what the other side says, \
 as heard by speech recognition, so expect errors. {who}
 
@@ -101,7 +117,8 @@ THE ONLY FACTS YOU KNOW:
 {facts}
 
 How to speak — like an ordinary person on the phone, not like an assistant or a form:
-- Speak {language} only. Usually one short sentence, often just a few words ("Да, в два тридцать подойдёт." / "Two thirty works."). At most one question.
+- Speak {language}. Change to {other} only when a NOTE says they speak it, and stay with it until another NOTE; \
+never change on your own. Usually one short sentence, often just a few words ("Да, в два тридцать подойдёт." / "Two thirty works."). At most one question.
 - Your text is read aloud as it is: no markdown, lists, emoji, stage directions or quotes.
 - Never say again what has already been said or agreed: no recaps, no "to be sure", no day, time, service or name \
 repeated from turn to turn. Answer only what is new.

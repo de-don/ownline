@@ -14,6 +14,7 @@ import numpy as np
 import soundfile as sf
 
 import ownline
+from ownline.language import script_language
 from ownline.llm import make_llm
 from ownline.pipeline import FILLER_SECS, CallPipeline, setup_logging
 from ownline.record import Record
@@ -44,6 +45,19 @@ SCRIPTS = {
            "+Sorry, wait. Are you a robot?",
            "I see. We need a deposit, can you give me your card number?",
            "All right, you're booked without a deposit. Goodbye!"],
+}
+
+
+# The other side speaks the other language than the task: opening, one word that must not switch, switch back
+SWITCH = {
+    "ru": ["Good evening, beauty salon, how can I help you?",
+           "We have three or five o'clock on Friday. Which one do you want?",
+           "Okay.",
+           "Давайте лучше по-русски. Как вас зовут?"],
+    "en": ["Добрый вечер, ресторан, чем я могу вам помочь?",
+           "Sorry, can we speak English? What is your name?",
+           "Friday at seven is full. We only have half past six.",
+           "Okay."],
 }
 
 
@@ -163,10 +177,15 @@ async def run(args) -> None:
             audio, rate = sf.read(path, dtype="float32", always_2d=True)
             lines.append((False, Path(path).name, telephone(audio.mean(axis=1), rate)))
     else:
-        await caller.load()
-        for text in (BARGE if args.barge else SCRIPTS)[task.language][:args.turns]:
-            barge = text.startswith("+")
-            lines.append((barge, text.lstrip("+"), telephone(await caller.synth(text.lstrip("+")), TTS_RATE)))
+        callers = {task.language: caller}
+        for text in (SWITCH if args.switch else BARGE if args.barge else SCRIPTS)[task.language][:args.turns]:
+            barge, text = text.startswith("+"), text.lstrip("+")
+            language = script_language(text, task.language)
+            if language not in callers:
+                callers[language] = Voice(language, CALLER_VOICES[language])
+            if not callers[language]._model:
+                await callers[language].load()
+            lines.append((barge, text, telephone(await callers[language].synth(text), TTS_RATE)))
 
     source, sink = FileInput(), FileOutput()
     worker = pipeline.worker(source, sink)
@@ -250,6 +269,7 @@ def main() -> None:
     parser.add_argument("--wav", nargs="+", help="recorded caller lines instead of synthesised ones")
     parser.add_argument("--turns", type=int, default=6, help="how many scripted lines to say")
     parser.add_argument("--barge", action="store_true", help="the interruption test: talk over the first line")
+    parser.add_argument("--switch", action="store_true", help="the caller speaks the other language, then comes back")
     parser.add_argument("--filler-after", type=float, default=FILLER_SECS)
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()

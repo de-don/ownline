@@ -28,7 +28,7 @@ mkdir -p build && swiftc -O native/vpio_probe.swift -o build/vpio_probe && build
 - **Unattended mode is new**: dialling and finding the buttons are checked without a call; hanging up has not been run on a live call yet. Stay by the iPhone for the first one.
 - It cannot press keypad buttons, so no voice menus. Busy tone and voicemail detection are heuristics.
 - The tap hears everything the Mac plays except the agent. Close other sound sources, or pass `--tap-process avconferenced`.
-- Languages: English and Russian.
+- Languages: English and Russian. A task has a primary one; when the other side says a full phrase in the other one, the agent switches with them.
 - Guardrails against invented facts and unwanted agreements are a prompt and a model. They can fail: listen to the call.
 
 ## Requirements
@@ -65,7 +65,7 @@ To talk to it yourself, wear headphones:
 
 ## A call
 
-1. Copy a task to `tasks/private-<name>.toml` (ignored by git): `goal`, the only `facts` it may state, `forbidden` things, `opening`, `phone`.
+1. Copy a task to `tasks/private-<name>.toml` (ignored by git): `goal`, the only `facts` it may state, `forbidden` things, `opening` (optionally `opening_ru` / `opening_en`), `phone`.
 2. Call your own second phone first.
 3. `bin/ownline call tasks/private-<name>.toml`. **This places a real call, with no confirmation.**
 

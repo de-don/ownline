@@ -33,8 +33,8 @@ def test_card_requests_and_numbers():
 
 def test_fixed_answer_follows_the_language():
     task = Task(language="en", goal="x")
-    assert fixed_answer(task, "Are you a bot?") == PHRASES["en"]["honest"]
-    assert fixed_answer(task, "Friday is full.") is None
+    assert fixed_answer(task.language, "Are you a bot?") == PHRASES["en"]["honest"]
+    assert fixed_answer(task.language, "Friday is full.") is None
 
 
 @pytest.mark.parametrize("cut", range(1, 12))

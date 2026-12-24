@@ -37,8 +37,10 @@ from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.utils.time import time_now_iso8601
 
 from .gate import Gate, GatedSilero
+from .language import LANGUAGES, phrase_language, script_language
 from .record import Record
-from .rules import PHRASES, Marker, fixed_answer, has_card_number, is_voicemail, says_goodbye, system_prompt
+from .rules import (PHRASES, Marker, fixed_answer, has_card_number, is_voicemail, opening_note, says_goodbye,
+                    switch_note, system_prompt)
 from .speech import TTS_RATE, UNCLEAR, Parakeet, Voice, from_pcm16, to_pcm16
 from .task import Task
 
@@ -99,25 +101,32 @@ class STT(SegmentedSTTService):
 
 
 class TTS(TTSService):
-    def __init__(self, voice: Voice, timing: Timing) -> None:
+    """Speaks each text with the voice that can read its letters, so a phrase queued before a switch stays right."""
+
+    def __init__(self, voices: dict[str, Voice], language: str, timing: Timing) -> None:
+        voice = voices[language]
         super().__init__(sample_rate=TTS_RATE, push_start_frame=True, push_stop_frames=True,
                          stop_frame_timeout_s=0.3,
                          settings=TTSSettings(model=voice.language, voice=voice.voice, language=None))
-        self._voice, self._timing = voice, timing
+        self._voices, self._timing = voices, timing
+        self.language = language               # of the call right now
         self.cache: dict[str, bytes] = {}
+
+    def _voice(self, text: str) -> Voice:
+        return self._voices.get(script_language(text, self.language)) or self._voices[self.language]
 
     async def prepare(self, phrases: list[str]) -> None:
         """Synthesise fixed phrases before the call, so they start at once."""
         for text in phrases:
             if text:
-                self.cache[text] = to_pcm16(await self._voice.synth(text))
+                self.cache[text] = to_pcm16(await self._voice(text).synth(text))
 
     async def run_tts(self, text: str, context_id: str) -> AsyncGenerator[Frame | None, None]:
         audio = self.cache.get(text.strip())
-        filler = audio is not None and text.strip() in PHRASES[self._voice.language]["fillers"]
+        filler = audio is not None and any(text.strip() in p["fillers"] for p in PHRASES.values())
         if audio is None:
             self._timing.mark("tts_start")
-            audio = to_pcm16(await self._voice.synth(text))
+            audio = to_pcm16(await self._voice(text).synth(text))
         if audio:
             self._timing.mark("filler" if filler else "tts_done")
             yield TTSAudioRawFrame(audio=audio, sample_rate=TTS_RATE, num_channels=1, context_id=context_id)
@@ -127,7 +136,8 @@ class Brain(FrameProcessor):
     """Turns what the other side said into what to say: fixed answers first, otherwise the LLM."""
 
     def __init__(self, task: Task, llm, record: Record, timing: Timing, filler_secs: float = FILLER_SECS,
-                 nudge_secs: float = NUDGE_AFTER_SECS, gate: Gate | None = None) -> None:
+                 nudge_secs: float = NUDGE_AFTER_SECS, gate: Gate | None = None,
+                 languages: tuple[str, ...] = tuple(LANGUAGES), on_language=None) -> None:
         super().__init__()
         self.gate = gate or Gate()
         self._asked_repeat = False     # once, until something intelligible arrives
@@ -140,7 +150,9 @@ class Brain(FrameProcessor):
         self.voicemail = False
         self._heard = 0                # their intelligible turns
         self._seen = 0                 # messages of the context already dealt with
-        self._opening = task.opening
+        self._opening = task.opening   # not said yet
+        self.language = task.language  # spoken right now
+        self.languages, self.on_language = languages, on_language
         self._fillers: list[str] = []
         self._opening_due: float | None = None      # None: the call has not started
         self._opening_timer = None
@@ -162,9 +174,30 @@ class Brain(FrameProcessor):
         while (wait := self._opening_due - time.monotonic()) > 0:
             await asyncio.sleep(wait)
         if not self._someone_spoke and self._opening:
-            text, self._opening = self._opening, ""
-            self.llm.remember("(silence)", text)
+            await self._open_with("(silence)")
+
+    async def _open_with(self, heard: str) -> None:
+        """Say the opening in the language of the call: word for word if the task has it, else translated."""
+        if text := self.task.opening_in(self.language):
+            self._opening = ""
+            self.llm.remember(heard, text)
             await self._say(text)
+        else:
+            self.llm.note(opening_note(self.task, self.language))
+            await self._stream(heard, PHRASES[self.language])
+            self._opening = ""      # not reached if they cut in before a word of it: then it is still to be said
+
+    def _follow(self, heard: str) -> None:
+        """Change the language when they clearly speak the other one."""
+        language = phrase_language(heard)
+        if language in (None, self.language) or language not in self.languages or is_voicemail(heard):
+            return
+        self.language = language
+        self._fillers = []
+        if self.on_language:
+            self.on_language(language)
+        self.llm.note(switch_note(language))
+        self.record.add("system", f"language switched to {LANGUAGES[language]}")
 
     async def _stop_nudge(self) -> None:
         timer, self._nudge_timer = self._nudge_timer, None
@@ -177,7 +210,7 @@ class Brain(FrameProcessor):
         if self.ended or self._thinking:
             return
         self._nudged = True
-        text = PHRASES[self.task.language]["nudge"]
+        text = PHRASES[self.language]["nudge"]
         self.llm.remember("(silence)", text)
         self.record.add("agent", text)
         await self._say(text, in_context=False)
@@ -217,18 +250,16 @@ class Brain(FrameProcessor):
     async def _answer(self, heard: str) -> None:
         if self.ended:
             return
-        phrases = PHRASES[self.task.language]
         clear = " ".join(heard.replace(UNCLEAR, " ").split())
         if not any(c.isalnum() for c in clear):
             self.record.add("them", UNCLEAR)
             if self._opening:        # most likely their "алло": answer with why we call
-                text, self._opening = self._opening, ""
-                self.llm.remember(UNCLEAR, text)
-                await self._say(text)
+                await self._open_with(UNCLEAR)
             elif not self._asked_repeat:
                 self._asked_repeat = True
-                self.record.add("agent", phrases["repeat"])
-                await self._say(phrases["repeat"], in_context=False)
+                repeat = PHRASES[self.language]["repeat"]
+                self.record.add("agent", repeat)
+                await self._say(repeat, in_context=False)
             return
         heard = clear
         self._asked_repeat = self._nudged = False
@@ -239,20 +270,22 @@ class Brain(FrameProcessor):
             self.ended = self.voicemail = True
             await self.push_frame(EndWorkerFrame(), FrameDirection.DOWNSTREAM)
             return
+        self._follow(heard)
         self.timing.mark("llm_start")
-        fixed = fixed_answer(self.task, heard)
-        if fixed is None and self._opening:
-            fixed, self._opening = self._opening, ""
+        fixed = fixed_answer(self.language, heard)
         if fixed:
             self.llm.remember(heard, fixed)
             await self._say(fixed)
-            return
-        await self._stream(heard, phrases)
+        elif self._opening:
+            await self._open_with(heard)
+        else:
+            await self._stream(heard, PHRASES[self.language])
 
     async def _fill(self) -> None:
         await asyncio.sleep(self.filler_secs)
         if not self._fillers:
-            self._fillers = random.sample(PHRASES[self.task.language]["fillers"], len(PHRASES[self.task.language]["fillers"]))
+            fillers = PHRASES[self.language]["fillers"]
+            self._fillers = random.sample(fillers, len(fillers))
         await self._say(self._fillers.pop(), in_context=False)
 
     async def _stream(self, message: str, phrases: dict) -> None:
@@ -308,20 +341,31 @@ class CallPipeline:
         self.parakeet = voice_in or Parakeet()
         self.parakeet.language = task.language
         self.voice = voice_out or Voice(task.language)
+        self.voices = {task.language: self.voice}
         self.filler_secs = filler_secs
 
     async def load(self) -> None:
         await self.parakeet.load()
         await self.voice.load()
+        other = Voice("en" if self.task.language == "ru" else "ru")
+        try:                    # loaded now: there is no time for it in the middle of a call
+            await other.load()
+            self.voices[other.language] = other
+        except Exception as e:  # the call still works, in one language
+            logger.warning(f"no {LANGUAGES[other.language]} voice, the language will not switch: {e}")
         await self.llm.start()
-        phrases = PHRASES[self.task.language]
-        self.tts = TTS(self.voice, self.timing)
-        await self.tts.prepare([*phrases["fillers"], phrases["honest"], phrases["no_card"], phrases["repeat"],
-                                phrases["error"], phrases["nudge"], self.task.opening])
+        self.tts = TTS(self.voices, self.task.language, self.timing)
+        await self.tts.prepare([text for language in self.voices for text in (
+            *PHRASES[language]["fillers"], *(PHRASES[language][k] for k in ("honest", "no_card", "repeat", "error", "nudge")),
+            self.task.opening_in(language))])
+
+    def _switch(self, language: str) -> None:
+        self.parakeet.language = self.tts.language = language
 
     def worker(self, source: FrameProcessor, sink: FrameProcessor) -> PipelineWorker:
         gate = Gate()
-        brain = self.brain = Brain(self.task, self.llm, self.record, self.timing, self.filler_secs, gate=gate)
+        brain = self.brain = Brain(self.task, self.llm, self.record, self.timing, self.filler_secs, gate=gate,
+                                   languages=tuple(self.voices), on_language=self._switch)
         stop = TurnAnalyzerUserTurnStopStrategy(
             turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_MAX_SECS)))
         user, assistant = LLMContextAggregatorPair(LLMContext(), user_params=LLMUserAggregatorParams(

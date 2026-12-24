@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- The agent follows the other side from Russian to English and back: replies, fixed phrases, fillers, voice and speech recognition. Only a full phrase switches it, not a single word, a name or a recorded message. Both voices are loaded before the call.
+- Optional `opening_ru` / `opening_en` in a task; without one the model translates `opening`.
 - `ownline call`: unattended call with automatic dialling and hang-up, JSON result; busy and voicemail detection.
 - Automatic hang-up verified on a live call (macOS 15.7).
 - `ROADMAP.md`.

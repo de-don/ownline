@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import MODELS
+from .language import phrase_language
 
 SILERO_MODEL = Path(os.environ.get("OWNLINE_SILERO_MODEL", MODELS / "v5_6_ru.pt")).expanduser()
 
@@ -43,7 +44,7 @@ async def on_mlx(fn, *args):
 class Parakeet:
     def __init__(self) -> None:
         self._model = None
-        self.language = "ru"           # of the call
+        self.language = "ru"           # spoken in the call right now; follows a switch
 
     def _load(self) -> None:
         from parakeet_mlx import from_pretrained
@@ -83,7 +84,9 @@ class Parakeet:
         text = self._decode(audio).text.strip()
         if re.search("[А-Яа-яЁё]", text):
             return text
-        if self.language == "ru" and len(audio) <= SHORT_SECS * STT_RATE and text.strip(" .!?,").lower() != "yes":
+        # a full English phrase needs no Russian re-decode, which could garble it and hide a switch of language
+        if (self.language == "ru" and len(audio) <= SHORT_SECS * STT_RATE and text.strip(" .!?,").lower() != "yes"
+                and phrase_language(text) != "en"):
             russian = self._after(self._primer_ru, audio)
             if russian.strip(" .!").lower() in ("я", "яс") and text.lower().startswith("ye"):
                 return "Yes."                       # an English "yes" heard through the Russian sentence

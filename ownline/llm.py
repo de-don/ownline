@@ -86,6 +86,10 @@ class HaikuCLI:
         """A turn answered without the model; it learns of it with the next message."""
         self._notes.append(f'They said: "{heard}". You answered: "{said}"')
 
+    def note(self, text: str) -> None:
+        """An instruction that goes with the next message."""
+        self._notes.append(text)
+
     def heard_only(self, heard: str) -> None:
         """The reply was cut off after `heard`. The CLI's history cannot be edited, so the model is told."""
         self._notes.append(f'You were interrupted; they heard only: "{heard}"')
@@ -107,6 +111,7 @@ class LocalMLX:
     def __init__(self, system: str, path: str | os.PathLike = LOCAL_MODEL) -> None:
         self.system, self.path = system, str(path)
         self.history: list[dict] = []
+        self._notes: list[str] = []
         self.requests = 0
         self._model = self._tokenizer = None
 
@@ -146,6 +151,9 @@ class LocalMLX:
 
     async def reply(self, text: str) -> AsyncIterator[str]:
         await self.start()
+        if self._notes:
+            text = "[NOTE, not said by them: " + "; ".join(self._notes) + "]\n" + text
+            self._notes = []
         self.history.append({"role": "user", "content": text})
         self.requests += 1
         answer = {"role": "assistant", "content": ""}
@@ -161,6 +169,9 @@ class LocalMLX:
 
     def remember(self, heard: str, said: str) -> None:
         self.history += [{"role": "user", "content": heard}, {"role": "assistant", "content": said}]
+
+    def note(self, text: str) -> None:
+        self._notes.append(text)
 
     def heard_only(self, heard: str) -> None:
         if self.history and self.history[-1]["role"] == "assistant":
