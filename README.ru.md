@@ -44,17 +44,19 @@ mkdir -p build && swiftc -O native/vpio_probe.swift -o build/vpio_probe && build
 
 ## Установка
 
-Из [PyPI](https://pypi.org/project/ownline/), через [uv](https://docs.astral.sh/uv/) или pipx (Python 3.12):
+Из [PyPI](https://pypi.org/project/ownline/), через [uv](https://docs.astral.sh/uv/) или pipx (Python 3.12). На чистом Mac, через [Homebrew](https://brew.sh): `brew install uv` или `brew install pipx python@3.12`.
 
 ```sh
 uv tool install --python 3.12 ownline      # или pipx install --python python3.12 ownline
 ownline setup            # скачивает модели (несколько ГБ) и компилирует Swift
 ownline setup --ru       # + русский голос Silero: лицензия НЕКОММЕРЧЕСКАЯ (CC BY-NC-SA 4.0)
 ownline doctor           # чего не хватает и что сделать
-ownline offline          # весь конвейер без телефона и аудиоустройств
+ownline offline          # весь конвейер без телефона и аудиоустройств (нужен LLM, см. ниже)
 ownline init-task NAME --lang ru
 ownline call NAME        # НАСТОЯЩИЙ звонок без подтверждения (--dry-run: всё, кроме звонка)
 ```
+
+Если `ownline` после установки не находится: `uv tool update-shell` (или `pipx ensurepath`) и новое окно терминала.
 
 LLM выбирается переменной `OWNLINE_LLM`: `claude` (CLI Claude Code, по умолчанию; аккаунт задаёт `CLAUDE_CONFIG_DIR`), `anthropic` (`ANTHROPIC_API_KEY`), `openai` (любой совместимый endpoint: `OWNLINE_OPENAI_BASE_URL`, `OWNLINE_LLM_MODEL`, при необходимости ключ `OWNLINE_OPENAI_API_KEY`), `local`. Вживую звонки были только через `claude`; маленькую локальную модель для настоящих звонков не берите.
 

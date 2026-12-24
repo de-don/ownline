@@ -4,7 +4,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+## [0.2.1] - 2026-12-24
+
+### Fixed
+
+- `ownline offline` and `ownline agent` without a usable LLM (no `claude` CLI, no API key) say what is missing instead of loading the models and ending in a traceback.
+- `ownline offline` before `ownline setup` crashed with `NameError` instead of saying to run `setup`.
+- README: how to get uv or pipx with Python 3.12 on a clean Mac, the PATH step, and that `offline` needs an LLM.
+
 ### Added
+
+- A CI check of a fresh install from PyPI on a clean macOS runner (weekly and after each release).
 
 - Demo video (scripted, synthetic voices) at the top of both READMEs.
 

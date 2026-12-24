@@ -13,7 +13,7 @@ import signal
 import sys
 import time
 
-from .llm import make_llm
+from .llm import check_llm, make_llm
 from .paths import task_file
 from .pipeline import FILLER_SECS, CallPipeline, setup_logging
 from .record import Record, Track, save_recording
@@ -144,6 +144,9 @@ def main(args: argparse.Namespace) -> int:
     if not args.task:
         print("--task is required", file=sys.stderr)
         return 2
+    if error := check_llm(args.llm):
+        print(error, file=sys.stderr)
+        return 1
     if missing := missing_models(load_task(task_file(args.task)).language == "ru"):
         print(f"not set up ({', '.join(missing)}): run `ownline setup`", file=sys.stderr)
         return 1

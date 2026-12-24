@@ -40,6 +40,20 @@ def test_call_refuses_a_task_without_a_phone(capsys):
     assert "phone number" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("command", [["offline"], ["agent", "--task", "booking-en"]])
+def test_an_unusable_llm_is_a_message_not_a_traceback(command, tmp_path):
+    done = ownline(*command, PATH=str(tmp_path), OWNLINE_LLM="claude")
+    assert done.returncode == 1 and "`claude` CLI is not on PATH" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_offline_before_setup_says_so(tmp_path):
+    done = ownline("offline", OWNLINE_LLM="openai", OWNLINE_LLM_MODEL="stub", OWNLINE_OPENAI_BASE_URL="http://127.0.0.1:1",
+                   OWNLINE_DATA=str(tmp_path), OWNLINE_MODELS=str(tmp_path / "models"), HF_HUB_CACHE=str(tmp_path / "hub"))
+    assert done.returncode == 1 and "run `ownline setup`" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
 def test_directories_follow_xdg_and_overrides(tmp_path):
     code = "from ownline import paths; import os; print(paths.MODELS, paths.CALLS, paths.TASKS, os.environ['HF_HUB_CACHE'])"
 

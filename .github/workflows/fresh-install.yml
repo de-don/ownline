@@ -36,6 +36,7 @@ jobs:
         run: |
           if [ ${{ matrix.installer }} = uv ]; then
             brew install uv
+            export UV_PYTHON_PREFERENCE=only-managed   # a clean Mac has no python.org Python to borrow
             uv tool install --python 3.12 ownline
           else
             brew install pipx python@3.12
@@ -58,6 +59,12 @@ jobs:
           test "$code" -le 1
           ! grep -q Traceback doctor.txt
           ! grep -E '^FAIL +(Mac|swiftc|SwitchAudioSource|BlackHole|models)' doctor.txt
+      - name: ownline offline with no LLM says so
+        run: |
+          code=0; ownline offline > nollm.txt 2>&1 || code=$?
+          cat nollm.txt
+          test "$code" = 1
+          ! grep -q Traceback nollm.txt
       - name: ownline offline (stand-in LLM, no key)
         timeout-minutes: 10
         env:

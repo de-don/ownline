@@ -6,6 +6,7 @@
 import argparse
 import asyncio
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from pipecat.transports.base_input import BaseInputTransport
 from pipecat.transports.base_output import BaseOutputTransport
 
 from .language import script_language
-from .llm import llm_name, make_llm
+from .llm import check_llm, llm_name, make_llm
 from .paths import OUT, task_file
 from .pipeline import FILLER_SECS, CallPipeline, setup_logging
 from .record import Record
@@ -276,6 +277,9 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 
 def main(args: argparse.Namespace) -> int:
     setup_logging(args.verbose)
+    if error := check_llm(args.llm):       # before the models: they take a while to load
+        print(error, file=sys.stderr)
+        return 1
     if missing := missing_models(load_task(task_file(args.task)).language == "ru"):
         print(f"not set up ({', '.join(missing)}): run `ownline setup`", file=sys.stderr)
         return 1

@@ -4,7 +4,7 @@ import sys
 
 from .paths import MODELS, PYDEPS
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 # Set before any Hugging Face import. Weights live with the other models, unless a Hugging Face variable says otherwise.
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")

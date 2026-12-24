@@ -45,11 +45,13 @@ mkdir -p build && swiftc -O native/vpio_probe.swift -o build/vpio_probe && build
 
 ## Install
 
-From [PyPI](https://pypi.org/project/ownline/), with [uv](https://docs.astral.sh/uv/) or pipx (Python 3.12):
+From [PyPI](https://pypi.org/project/ownline/), with [uv](https://docs.astral.sh/uv/) or pipx (Python 3.12). On a clean Mac, with [Homebrew](https://brew.sh): `brew install uv`, or `brew install pipx python@3.12`.
 
 ```sh
 uv tool install --python 3.12 ownline       # or: pipx install --python python3.12 ownline
 ```
+
+If `ownline` is then not found, run `uv tool update-shell` (or `pipx ensurepath`) and open a new terminal.
 
 Then:
 
@@ -57,7 +59,7 @@ Then:
 ownline setup            # downloads the speech models (several GB), compiles the Swift helpers
 ownline setup --ru       # + Russian voice. Silero weights: NON-COMMERCIAL licence, printed before the download
 ownline doctor           # says what is missing and what to do
-ownline offline          # the whole pipeline with a synthesised caller: no phone, no audio devices
+ownline offline          # the whole pipeline with a synthesised caller: no phone, no audio devices (needs an LLM, see below)
 ownline init-task NAME   # writes a task file to fill in
 ownline call NAME        # places a REAL call
 ```

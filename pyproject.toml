@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ownline"
-version = "0.2.0"
+version = "0.2.1"
 description = "Experimental AI voice assistant that makes phone calls through your own iPhone from a Mac"
 readme = "README.md"
 license = "MIT"
