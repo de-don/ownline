@@ -18,7 +18,6 @@ classifiers = [
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3.12",
     "Topic :: Communications :: Telephony",
-    "Private :: Do Not Upload",      # remove only when publishing
 ]
 dependencies = [
     "pipecat-ai==1.19.0",

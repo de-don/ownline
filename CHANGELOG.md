@@ -4,10 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-- Shorter Russian AI disclosure; the model decides how to end a call and no longer tacks the name onto the goodbye.
-- `call.mp3` is tagged as containing AI-generated speech; `mark_recording = false` turns it off.
-
 ## [0.2.0] - 2026-12-24
+
+First release on PyPI.
 
 ### Changed (breaking)
 
@@ -17,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `call.mp3` is tagged as containing AI-generated speech; `mark_recording = false` turns it off.
 - `ownline setup`, `ownline doctor`, `ownline init-task`.
 - LLM back ends: Anthropic API and any OpenAI-compatible endpoint (`OWNLINE_LLM`).
 - A reply that claims to be a human is replaced by the honest answer.
@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Also
 
+- Shorter Russian AI disclosure; the model decides how to end a call and no longer tacks the name onto the goodbye.
+- An English call verified live (macOS 15.7); live language switching is not verified.
 - The agent follows the other side from Russian to English and back: replies, fixed phrases, fillers, voice and speech recognition. Only a full phrase switches it, not a single word, a name or a recorded message. Both voices are loaded before the call.
 - Optional `opening_ru` / `opening_en` in a task; without one the model translates `opening`.
 - `ownline call`: unattended call with automatic dialling and hang-up, JSON result; busy and voicemail detection.

@@ -4,7 +4,7 @@ An AI voice agent that talks on phone calls placed through **your own iPhone**, 
 
 [Русская версия](https://github.com/de-don/ownline/blob/main/README.ru.md)
 
-> **Experimental.** A working prototype, tested on one Mac: macOS 15.7, Apple M1 Max. Live calls so far were short Russian booking conversations. English has been run offline only (synthesised caller, no phone line). Expect to debug audio routing on your setup.
+> **Experimental.** A working prototype, tested on one Mac: macOS 15.7, Apple M1 Max. Live calls so far were short booking conversations: several in Russian and one in English. Switching language during a live call is not verified (tested offline only). Expect to debug audio routing on your setup.
 
 ```
 call audio (CoreAudio process tap) -> loudness gate + Silero VAD + Smart Turn -> Parakeet TDT v3
@@ -41,14 +41,13 @@ mkdir -p build && swiftc -O native/vpio_probe.swift -o build/vpio_probe && build
 
 ## Install
 
-Not on PyPI yet. From a checkout, build the wheel and install it with [uv](https://docs.astral.sh/uv/) or pipx (Python 3.12):
+From [PyPI](https://pypi.org/project/ownline/), with [uv](https://docs.astral.sh/uv/) or pipx (Python 3.12):
 
 ```sh
-uv build
-uv tool install --python 3.12 dist/ownline-*.whl       # or: pipx install --python python3.12 dist/ownline-*.whl
+uv tool install --python 3.12 ownline       # or: pipx install --python python3.12 ownline
 ```
 
-The checkout is not needed after that. Then:
+Then:
 
 ```sh
 ownline setup            # downloads the speech models (several GB), compiles the Swift helpers
