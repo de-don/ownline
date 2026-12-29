@@ -2,14 +2,6 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Changed
-- The agent decides small choices by itself (where to sit, a slot's length limit) instead of putting the call on hold.
-- A time outside the task is declined, no name is left for it, and the summary reports the offer.
-- With nothing free it asks once when there is a free time.
-- The summary lists offers that were not taken and choices made on the person's behalf.
-
 ## Unreleased
 
 ## [0.2.1] - 2026-12-24
