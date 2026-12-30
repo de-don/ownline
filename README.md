@@ -119,7 +119,7 @@ By hand: `ownline dial --task NAME` and `ownline agent --task NAME` (set the aud
 
 ## Answering a call (experimental)
 
-> **Accepting has not been tested on a live call**, only recognising the call card in a screenshot from macOS 15.7. Check first: call the iPhone from another phone and run `ownline answer NAME --dry-run` while it rings.
+> **Experimental:** tested with one live call on macOS 15.7 (accept, talk, hang up). Check first: call the iPhone from another phone and run `ownline answer NAME --dry-run` while it rings.
 
 `ownline answer NAME` waits for an incoming iPhone call on the Mac, accepts it, and takes a message: who is calling, why, what they want, when to call back. Then it hangs up and prints the same JSON as `ownline call`, plus `caller_id` (what the banner showed). The summary says who called, why, and what they want.
 

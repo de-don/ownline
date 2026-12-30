@@ -102,7 +102,7 @@ def parser(command: str | None = None) -> argparse.ArgumentParser:
 
     take = commands.add_parser("answer", help="wait for one incoming call and answer it (experimental)",
                                description="Waits for an incoming iPhone call, ACCEPTS it, whoever calls, and takes a "
-                                           "message. Experimental: accepting has not been tested on a live call.")
+                                           "message. Experimental: tested with one live call.")
     take.add_argument("task", help="task file, or the name of one in the tasks directory")
     take.add_argument("--wait-timeout", type=float, default=600, metavar="SECONDS",
                       help="give up when nobody has called for this long, once the agent is ready (default %(default)s)")

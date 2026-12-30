@@ -4,8 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
-- `ownline answer TASK` (experimental, accepting not tested on a live call): waits for an incoming iPhone call, accepts it, says it is an AI assistant, takes a message and hangs up. The summary says who called, why, and what they want. `--dry-run` only reports whether a call is ringing.
+- `ownline answer TASK` (experimental: tested with one live call on macOS 15.7): waits for an incoming iPhone call, accepts it, says it is an AI assistant, takes a message and hangs up. The summary says who called, why, and what they want. `--dry-run` only reports whether a call is ringing.
 - `ownline answer` reads the incoming call card from its picture (text recognition and button colours, on the Mac) when Accessibility shows no buttons in it, as on macOS 15.7, and clicks the green button. This needs the Screen Recording permission; `ownline doctor` checks it.
 - Example task `answer-en`.
 
@@ -14,8 +16,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A time outside the task is declined, no name is left for it, and the summary reports the offer.
 - With nothing free it asks once when there is a free time.
 - The summary lists offers that were not taken and choices made on the person's behalf.
-
-## Unreleased
 
 ## [0.2.1] - 2026-12-24
 
