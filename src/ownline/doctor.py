@@ -85,6 +85,8 @@ def permissions() -> list[tuple[str, str, str]]:
     state = callui.run("state")
     accessibility = (OK, "Accessibility", "allowed for this app") if state.get("trusted") else \
         (FAIL, "Accessibility", f"allow the app that runs `ownline` in {PRIVACY} Accessibility")
+    screen = (OK, "screen recording", "allowed for this app") if callui.run("ask-screen").get("ok") else \
+        (WARN, "screen recording", f"`ownline answer` reads the incoming call card from the screen: {callui.ALLOW_SCREEN}")
     try:
         tap = calltap.CallTap(lambda data: None, timeout=15)
         permission = tap.permission
@@ -94,7 +96,7 @@ def permissions() -> list[tuple[str, str, str]]:
                                              "Screen & System Audio Recording")
     except Exception as e:
         audio = (FAIL, "system audio recording", f"CallTap did not start: {e}")
-    return [accessibility, audio, microphone()]
+    return [accessibility, screen, audio, microphone()]
 
 
 def microphone() -> tuple[str, str, str]:

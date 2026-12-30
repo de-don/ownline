@@ -7,7 +7,7 @@
 - [ ] Verify the language switch on a live call.
 - [x] Verify an English call live.
 - [ ] First real call to a business.
-- [ ] Verify `ownline answer` on a live call, first of all the button names of the incoming banner.
+- [ ] Verify `ownline answer` on a live call: the click on the green button, the conversation and the hang-up. (Seen live: the incoming card is empty for Accessibility on macOS 15.7, so it is read from its picture.)
 
 ## Later
 

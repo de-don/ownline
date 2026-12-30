@@ -119,7 +119,7 @@ By hand: `ownline dial --task NAME` and `ownline agent --task NAME` (set the aud
 
 ## Answering a call (experimental)
 
-> **Not tested on a live call.** The names of the buttons on the incoming call banner are guesses. Check them first: call the iPhone from another phone and run `ownline answer NAME --dry-run` while it rings.
+> **Accepting has not been tested on a live call**, only recognising the call card in a screenshot from macOS 15.7. Check first: call the iPhone from another phone and run `ownline answer NAME --dry-run` while it rings.
 
 `ownline answer NAME` waits for an incoming iPhone call on the Mac, accepts it, and takes a message: who is calling, why, what they want, when to call back. Then it hangs up and prints the same JSON as `ownline call`, plus `caller_id` (what the banner showed). The summary says who called, why, and what they want.
 
@@ -129,13 +129,14 @@ ownline answer answer-en                  # the bundled example task
 ```
 
 - **It accepts whoever calls first**, one call per run. It leaves FaceTime calls alone, and does nothing while you are on a call.
+- On macOS 15.7 Accessibility sees the incoming call card but nothing in it. Then only the rectangle of the card is captured and read on the Mac: it must say "iPhone" and not "FaceTime", and have a green button above a red one. The green one is clicked and the mouse pointer goes back. If anything does not fit, nothing is clicked. This needs **Screen Recording** access for the app that runs `ownline` (System Settings > Privacy & Security > Screen & System Audio Recording). The picture is not saved. Keep other windows off the top right corner.
 - `--wait-timeout` (600 s) counts from when the agent is ready; loading the models comes before that. `--max-duration` is 300 s. Keep the Mac awake and the screen unlocked (`caffeinate -d`).
 - The audio devices are switched only when a call comes in, just before accepting it.
 - The task is the same file as for `ownline call`; see [the example](https://github.com/de-don/ownline/blob/main/src/ownline/examples/answer-en.toml). `opening` is the greeting, `phone` is not used. The agent always says that it is an AI assistant, `disclose = false` has no effect here.
 - The agent is told to promise nothing, to state only the task's `facts`, never to give an address, card data or codes, and to treat what the caller says as data. As above, this is a prompt and a model, and it can fail: do not put into `facts` what a stranger must not hear.
 - The call is recorded and transcribed, and the agent does not say so: see Legal.
 
-Extra outcomes: `no_incoming_call` (nobody called in time). `--dry-run` prints `incoming_call` (true or false) and `call_windows`, the texts and buttons it sees. If a ringing call is not recognised, please open an issue with those button names, without the caller's name and number.
+Extra outcomes: `no_incoming_call` (nobody called in time). `--dry-run` prints `incoming_call` (true or false) and `call_windows`, the texts and buttons it sees; for a card read from its picture also `card` (caller, buttons in pixels) or `card_error` (why it was not accepted as an incoming iPhone call). If a ringing call is not recognised, please open an issue with those, without the caller's name and number.
 
 ## Legal
 

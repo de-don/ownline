@@ -118,10 +118,13 @@ def wait_for_incoming(ui, events: Events, secs: float, clock=time.monotonic, sle
         if events.poll().keys() & {"over", "exit"}:
             raise RuntimeError("the agent stopped while waiting for a call; see the agent log")
         state = ui("state")
-        record(state)           # a banner that is not recognised is found there afterwards
         if state.get("trusted") is False:
             raise RuntimeError("Accessibility access was taken away: the banner cannot be seen")
-        if banner := callui.incoming(state):
+        try:
+            banner = callui.find_incoming(ui, state)
+        finally:
+            record(state)       # a banner that is not recognised is found there afterwards
+        if banner:
             return banner
         if clock() >= until:
             return None
@@ -281,6 +284,8 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
 def accept(session: Session, wait_secs: float, max_secs: float, ui=callui.run, clock=time.monotonic,
            sleep=time.sleep) -> str:
     """Wait for a call, accept it and stay until it has to end. Returns the outcome."""
+    if ui("state").get("screen_recording") is False:
+        log(f"Warning: no Screen Recording access, which reading the incoming call card may need: {callui.ALLOW_SCREEN}")
     log(f"Agent ready. Waiting {wait_secs:.0f} s for an incoming call")
     banner = wait_for_incoming(ui, session.events, wait_secs, clock, sleep, session.record)
     if not banner:
@@ -289,10 +294,10 @@ def accept(session: Session, wait_secs: float, max_secs: float, ui=callui.run, c
     session.route()             # only now, so that the Mac keeps its sound while waiting
     session.pressed = True      # before the press: from here on the call is hung up whatever happens
     done = callui.press_answer(ui, banner)
-    if "buttons match" in done.get("error", ""):
+    if "buttons match" in done.get("error", "") or done.get("clicked") is False:
         # Nothing was pressed: the caller gave up, or the person took the call. Theirs must not be hung up
         session.pressed = False
-        raise RuntimeError("the call was gone before it could be accepted")
+        raise RuntimeError(f"the call was gone before it could be accepted ({done['error']})")
     if not done.get("ok"):
         raise RuntimeError(f"could not press '{banner['answer']}': {done.get('error')}")
     log("Accepted")
@@ -318,9 +323,14 @@ def look_for_incoming(ui=callui.run) -> dict:
     state = ui("state")
     if not state.get("trusted"):
         return {"outcome": "refused", "error": no_access(state)}
-    banner = callui.incoming(state)
+    try:
+        banner = callui.find_incoming(ui, state)
+    except callui.NoScreenRecording as e:
+        return {"outcome": "refused", "error": str(e), "call_windows": state["windows"]}
     return {"outcome": "dry_run", "incoming_call": banner is not None,
             **({"caller_id": ", ".join(banner["texts"]), "answer_button": banner["answer"]} if banner else {}),
+            **({"card": banner["card"]} if banner and "card" in banner else {}),
+            **{key: state[key] for key in ("card_error", "screen_recording") if key in state},
             "call_windows": state.get("windows", [])}       # to see the real labels when a banner is not recognised
 
 

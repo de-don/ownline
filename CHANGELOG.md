@@ -5,7 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- `ownline answer TASK` (experimental, not tested on a live call): waits for an incoming iPhone call, accepts it, says it is an AI assistant, takes a message and hangs up. The summary says who called, why, and what they want. `--dry-run` only reports whether a call is ringing.
+- `ownline answer TASK` (experimental, accepting not tested on a live call): waits for an incoming iPhone call, accepts it, says it is an AI assistant, takes a message and hangs up. The summary says who called, why, and what they want. `--dry-run` only reports whether a call is ringing.
+- `ownline answer` reads the incoming call card from its picture (text recognition and button colours, on the Mac) when Accessibility shows no buttons in it, as on macOS 15.7, and clicks the green button. This needs the Screen Recording permission; `ownline doctor` checks it.
 - Example task `answer-en`.
 
 ### Changed
