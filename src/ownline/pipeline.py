@@ -40,7 +40,7 @@ from .gate import Gate, GatedSilero
 from .language import LANGUAGES, phrase_language, script_language
 from .record import Record
 from .rules import (PHRASES, Marker, claims_human, disclosed, disclosure, fixed_answer, has_card_number, is_voicemail,
-                    opening_note, says_disclosure, says_goodbye, switch_note, system_prompt)
+                    opening_note, phrases_for, says_disclosure, says_goodbye, switch_note, system_prompt)
 from .speech import TTS_RATE, UNCLEAR, Parakeet, Voice, from_pcm16, to_pcm16
 from .task import Task
 
@@ -192,7 +192,7 @@ class Brain(FrameProcessor):
                 await self._say(text)
                 self.llm.note(f'You have just said: "{text}"')
                 if heard != UNCLEAR:
-                    await self._stream(heard, PHRASES[language])
+                    await self._stream(heard, self._phrases(language))
         elif text := self.task.opening_in(language):
             text = disclosed(self.task, language, text)
             self._opening = ""
@@ -202,7 +202,7 @@ class Brain(FrameProcessor):
             if self.task.disclose:
                 await self._say(disclosure(self.task, language))
             self.llm.note(opening_note(self.task, language))
-            await self._stream(heard, PHRASES[language])
+            await self._stream(heard, self._phrases(language))
             self._opening = ""      # not reached if they cut in before a word of it: then it is still to be said
 
     def interrupted(self, heard: str) -> None:
@@ -216,16 +216,23 @@ class Brain(FrameProcessor):
         if says_disclosure(text):
             self._said_disclosure, self._redisclose = True, False
 
+    def _phrases(self, language: str) -> dict:
+        return phrases_for(language, self.task.incoming)
+
+    def _is_voicemail(self, heard: str) -> bool:
+        """Somebody who calls us is not a machine we reached: "can I leave a message?" is a person."""
+        return not self.task.incoming and is_voicemail(heard)
+
     def _follow(self, heard: str) -> None:
         """Change the language when they clearly speak the other one."""
         language = phrase_language(heard)
-        if language in (None, self.language) or language not in self.languages or is_voicemail(heard):
+        if language in (None, self.language) or language not in self.languages or self._is_voicemail(heard):
             return
         self.language = language
         self._fillers = []
         if self.on_language:
             self.on_language(language)
-        self.llm.note(switch_note(language))
+        self.llm.note(switch_note(language, self.task.incoming))
         self.record.add("system", f"language switched to {LANGUAGES[language]}")
 
     async def _stop_nudge(self) -> None:
@@ -239,7 +246,7 @@ class Brain(FrameProcessor):
         if self.ended or self._thinking:
             return
         self._nudged = True
-        text = PHRASES[self.language]["nudge"]
+        text = self._phrases(self.language)["nudge"]
         self.llm.remember("(silence)", text)
         self.record.add("agent", text)
         await self._say(text, in_context=False)
@@ -286,7 +293,7 @@ class Brain(FrameProcessor):
                 await self._open_with(UNCLEAR)
             elif not self._asked_repeat:
                 self._asked_repeat = True
-                repeat = PHRASES[self.language]["repeat"]
+                repeat = self._phrases(self.language)["repeat"]
                 self.record.add("agent", repeat)
                 await self._say(repeat, in_context=False)
             return
@@ -294,14 +301,14 @@ class Brain(FrameProcessor):
         self._asked_repeat = self._nudged = False
         self.record.add("them", heard)
         self._heard += 1
-        if self._heard <= 3 and is_voicemail(heard):     # later it is more likely a person talking about messages
+        if self._heard <= 3 and self._is_voicemail(heard):     # later it is more likely a person talking about messages
             self.record.add("system", "voicemail or announcement: ending without a word")
             self.ended = self.voicemail = True
             await self.push_frame(EndWorkerFrame(), FrameDirection.DOWNSTREAM)
             return
         self._follow(heard)
         self.timing.mark("llm_start")
-        fixed = fixed_answer(self.language, heard)
+        fixed = fixed_answer(self.language, heard, self.task.incoming)
         if fixed:
             self.llm.remember(heard, fixed)
             await self._say(fixed)
@@ -311,12 +318,12 @@ class Brain(FrameProcessor):
             if self._redisclose:
                 self._redisclose = False
                 await self._say(disclosure(self.task, self.language))
-            await self._stream(heard, PHRASES[self.language])
+            await self._stream(heard, self._phrases(self.language))
 
     async def _fill(self) -> None:
         await asyncio.sleep(self.filler_secs)
         if not self._fillers:
-            fillers = PHRASES[self.language]["fillers"]
+            fillers = self._phrases(self.language)["fillers"]
             self._fillers = random.sample(fillers, len(fillers))
         await self._say(self._fillers.pop(), in_context=False)
 
@@ -392,7 +399,8 @@ class CallPipeline:
         await self.llm.start()
         self.tts = TTS(self.voices, self.task.language, self.timing)
         await self.tts.prepare([text for language in self.voices for text in (
-            *PHRASES[language]["fillers"], *(PHRASES[language][k] for k in ("honest", "no_card", "repeat", "error", "nudge")),
+            *PHRASES[language]["fillers"],
+            *(phrases_for(language, self.task.incoming)[k] for k in ("honest", "no_card", "repeat", "error", "nudge")),
             disclosure(self.task, language) if self.task.disclose else "",
             disclosed(self.task, language, self.task.opening_in(language)) if self.task.opening_in(language) else "")])
 

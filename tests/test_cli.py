@@ -17,11 +17,11 @@ def ownline(*args, **env):
 def test_help_lists_the_commands():
     done = ownline("--help")
     assert done.returncode == 0
-    for command in ("setup", "doctor", "call", "init-task", "offline", "agent"):
+    for command in ("setup", "doctor", "call", "answer", "init-task", "offline", "agent"):
         assert command in done.stdout
 
 
-@pytest.mark.parametrize("command", ["setup", "doctor", "call", "init-task", "offline", "agent", "diag", "dial"])
+@pytest.mark.parametrize("command", ["setup", "doctor", "call", "answer", "init-task", "offline", "agent", "diag", "dial"])
 def test_every_command_has_help(command):
     done = ownline(command, "--help")
     assert done.returncode == 0, done.stderr
@@ -72,5 +72,5 @@ def test_directories_follow_xdg_and_overrides(tmp_path):
 def test_the_package_ships_its_sources_and_examples():
     for name in ("calltap.swift", "callui.swift"):
         assert (paths.NATIVE / name).is_file()
-    for name in ("booking-en", "booking-ru", "template-en", "template-ru"):
+    for name in ("answer-en", "booking-en", "booking-ru", "template-en", "template-ru"):
         assert (paths.EXAMPLES / f"{name}.toml").is_file()

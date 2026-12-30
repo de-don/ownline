@@ -17,6 +17,7 @@ class Task:
     opening_en: str = ""               # the same for English
     disclose: bool = True              # say up front that an AI assistant is calling; see README before turning off
     mark_recording: bool = True        # tag call.mp3 as containing AI-generated speech
+    incoming: bool = False             # they called us: set by `ownline answer`, not a key of the task file
 
     def opening_in(self, language: str) -> str:
         """The exact opening line in `language`, or "" when the task has none for it."""
@@ -41,7 +42,7 @@ class Task:
 def load_task(path: str | Path) -> Task:
     with open(path, "rb") as f:
         data = tomllib.load(f)
-    unknown = set(data) - set(Task.__dataclass_fields__)
+    unknown = set(data) - (set(Task.__dataclass_fields__) - {"incoming"})
     if unknown:
         raise ValueError(f"unknown keys in the task file: {', '.join(sorted(unknown))}")
     return Task(**data)

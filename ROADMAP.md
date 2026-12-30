@@ -7,6 +7,8 @@
 - [ ] Verify the language switch on a live call.
 - [x] Verify an English call live.
 - [ ] First real call to a business.
+- [x] Verify `ownline answer` on a live call (done once on macOS 15.7).
+- [ ] `answer`: do not let the greeting be cut off when the caller speaks first; decline Russian names; shorter pauses.
 
 ## Later
 
