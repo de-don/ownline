@@ -185,6 +185,19 @@ func cardOnScreen() throws -> CGRect {
     guard cards.count == 1, cards[0].buttons.isEmpty, let rect = cards[0].card else {
         throw Failure(message: "no single call card without buttons on screen (\(cards.count) cards)")
     }
+    return onDisplay(rect)
+}
+
+/// The card may stick out of the screen by a point (seen: 1543 + 378 on a 1920 wide screen). Cut to the display that
+/// holds nearly all of it, so that the capture and the click share one rectangle. Otherwise unchanged: capture refuses.
+func onDisplay(_ rect: CGRect) -> CGRect {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+    var count: UInt32 = 0
+    CGGetActiveDisplayList(16, &ids, &count)
+    for id in ids.prefix(Int(count)) {
+        let part = rect.intersection(CGDisplayBounds(id))
+        if !part.isNull, part.width * part.height >= 0.95 * rect.width * rect.height { return part }
+    }
     return rect
 }
 
