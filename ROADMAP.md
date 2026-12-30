@@ -7,6 +7,7 @@
 - [ ] Verify the language switch on a live call.
 - [x] Verify an English call live.
 - [ ] First real call to a business.
+- [ ] Verify `ownline answer` on a live call, first of all the button names of the incoming banner.
 
 ## Later
 

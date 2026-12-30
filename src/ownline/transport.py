@@ -139,8 +139,9 @@ class TapInput(BaseInputTransport):
     """The other side of the call, from what the call process plays (CallTap), whatever device it plays on."""
 
     def __init__(self, include: str = "", monitor: Monitor | None = None, on_call=None, on_ringback=None,
-                 on_answered=None, on_busy=None, on_permission=None) -> None:
+                 on_answered=None, on_busy=None, on_permission=None, held: bool = False) -> None:
         super().__init__(params())
+        self._held = held              # deaf until `release`: before an incoming call the tap hears the Mac, not a caller
         self._include, self._monitor, self._tap = include, monitor, None
         self._on_call, self._on_ringback = on_call, on_ringback      # called on the event loop
         self._on_answered = on_answered
@@ -148,24 +149,31 @@ class TapInput(BaseInputTransport):
         self._in_call = False
         self.peak = 0.0
 
+    def release(self) -> None:
+        self._held = False
+
     async def start(self, frame: StartFrame) -> None:
         await super().start(frame)
         if self._tap:
             return
         loop = asyncio.get_running_loop()
-        resampler = None
+        resampler, rate = None, 0
         pending = bytearray()
         block: list[np.ndarray] = []
         detector, answered = AnswerDetector(), False
         busy, told_busy = BusyDetector(), False
 
         def audio(data: bytes) -> None:
-            nonlocal resampler, answered, told_busy
+            nonlocal resampler, rate, answered, told_busy
+            if self._held:
+                return
             samples = np.frombuffer(data, dtype=np.float32)
-            if resampler is None:
-                if not self._tap or not self._tap.rate:      # the constructor has not returned yet
-                    return
-                resampler = Resampler(self._tap.rate, STT_RATE)
+            if not self._tap or not self._tap.rate:      # the constructor has not returned yet
+                return
+            if rate != self._tap.rate:                   # the first audio, or the output device was switched
+                rate = self._tap.rate
+                resampler = Resampler(rate, STT_RATE)
+                block.clear()
             self.peak = max(self.peak, float(np.abs(samples).max(initial=0)))
             block.append(samples)
             if sum(map(len, block)) >= self._tap.rate // 5:     # 200 ms
@@ -205,7 +213,7 @@ class TapInput(BaseInputTransport):
                     print("System audio recording allowed.", flush=True)
                 if self._on_permission:
                     loop.call_soon_threadsafe(self._on_permission, asked)
-            if not self._in_call and (found := call_processes(state)):
+            if not self._held and not self._in_call and (found := call_processes(state)):
                 self._in_call = True
                 if self._on_call:
                     loop.call_soon_threadsafe(self._on_call, found)

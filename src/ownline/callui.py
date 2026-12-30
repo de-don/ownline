@@ -15,6 +15,10 @@ CONFIRM_TEXTS = ("Click to Call", "Нажмите, чтобы позвонить
 CALL_LABELS = ("Call", "Позвонить")
 CANCEL_LABELS = ("Cancel", "Отменить", "Отмена")
 END_LABELS = ("End", "End Call", "Hang Up", "Завершить", "Отбой")
+# NOT VERIFIED: guesses at the banner of an incoming call, never dumped from a real one (the labels above were).
+# `ownline answer TASK --dry-run` while the phone rings prints what is really there.
+ANSWER_LABELS = ("Accept", "Answer", "Принять", "Ответить")
+DECLINE_LABELS = ("Decline", "Отклонить")
 
 
 def build() -> None:
@@ -43,6 +47,29 @@ def call_audio(state: dict) -> bool:
 
 def in_call(state: dict) -> bool:
     return call_audio(state) or end_button(state) is not None
+
+
+def incoming(state: dict) -> dict | None:
+    """The one banner of an incoming iPhone call: its `answer` and `decline` labels and `texts` (who is calling).
+
+    Both buttons have to be there, so that no other window with an "Accept" is ever pressed. A banner that mentions
+    FaceTime is left alone: accepting a FaceTime video call would turn the camera on. None during a call.
+    """
+    if end_button(state):
+        return None
+    found = []
+    for window in state.get("windows", []):
+        answer, decline = (next((b for b in window["buttons"] if b in labels), None)
+                           for labels in (ANSWER_LABELS, DECLINE_LABELS))
+        if answer and decline and not any("facetime" in t.lower() for t in window["texts"]):
+            found.append({"answer": answer, "decline": decline, "texts": window["texts"]})
+    return found[0] if len(found) == 1 else None
+
+
+def press_answer(ui, banner: dict) -> dict:
+    """Accept the call of `banner`. The helper looks again and presses only if that same banner is still there."""
+    same = ["--require", banner["texts"][0]] if banner["texts"] else []
+    return ui("press", banner["answer"], "--beside", banner["decline"], *same)
 
 
 def confirmations(state: dict) -> list[dict]:

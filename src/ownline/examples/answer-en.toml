@@ -1,0 +1,14 @@
+# A task for one INCOMING call: `ownline answer NAME` waits for a call, accepts it and takes a message (experimental).
+language = "en"                    # "en" or "ru" (Russian needs `ownline setup --ru`)
+goal = "Find out who is calling and why, and take a message with a callback time."
+on_behalf_of = "Alex"              # who the agent answers for, as it should say it
+facts = [                          # the only things the agent may state; leave out what a stranger must not hear
+  "Alex cannot come to the phone right now.",
+  "Alex reads messages in the evening.",
+]
+forbidden = ["Saying where Alex is."]
+
+# The greeting. Without it: "Hello! I'm an AI assistant answering on behalf of Alex. Who is calling, please, and what
+# is it about?" The sentence about the AI assistant is always added, `disclose = false` has no effect here.
+# opening = "Hello! Who is calling, please?"
+# `phone` is not used: any incoming iPhone call is accepted, whoever calls.

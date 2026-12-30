@@ -2,7 +2,9 @@
 // Needs Accessibility permission for the app that starts it (the terminal, or whatever runs `ownline`).
 //
 // Usage: callui state                        JSON: call windows (texts, button labels) and call audio
-//        callui press LABEL [--require TEXT]  press the one button LABEL of a call window (that shows TEXT)
+//        callui press LABEL [--require TEXT] [--beside OTHER]
+//                                             press the one button LABEL of a call window (that shows TEXT, and has a
+//                                             button OTHER too: Accept is pressed only next to Decline)
 //        callui quit-facetime                 ask the FaceTime app to quit (never a daemon, never a force kill)
 //        callui close-window MARK             close the Terminal window whose title contains MARK
 
@@ -47,6 +49,8 @@ func read(_ e: AXUIElement, into window: inout Window, depth: Int = 0) {
 }
 
 /// FaceTime's cards in Notification Center (other apps' notifications are never read), and the call apps' windows.
+/// The "Click to Call" card and the banner of a call that is on were seen here on macOS 15.7. NOT VERIFIED: that the
+/// banner of an INCOMING call is such a card too, and that its Accept and Decline are plain AXButtons.
 func callWindows() -> [Window] {
     var found: [Window] = []
     func cards(_ e: AXUIElement, _ app: String, _ depth: Int) {
@@ -108,8 +112,19 @@ case "state":
     emit(["trusted": AXIsProcessTrusted(), "audio": callAudio(),
           "windows": callWindows().map { ["app": $0.app, "texts": $0.texts, "buttons": $0.buttons.map(\.label)] as [String: Any] }])
 case "press" where args.count >= 2:
-    let require = args.count == 4 && args[2] == "--require" ? args[3] : ""
+    var require = "", beside = ""
+    var rest = args.dropFirst(2)
+    while let option = rest.popFirst() {
+        // An option that is not understood must not widen what gets pressed
+        guard let value = rest.popFirst(), !value.isEmpty else { fail("\(option) needs a value") }
+        switch option {
+        case "--require": require = value
+        case "--beside": beside = value
+        default: fail("unknown option \(option)")
+        }
+    }
     let matches = callWindows().filter { require.isEmpty || $0.texts.contains(require) }
+        .filter { beside.isEmpty || $0.buttons.contains { $0.label == beside } }
         .flatMap { $0.buttons.filter { $0.label == args[1] }.map(\.element) }
     guard matches.count == 1 else { fail("\(matches.count) buttons match") }
     let status = AXUIElementPerformAction(matches[0], "AXPress" as CFString)
@@ -128,5 +143,5 @@ case "close-window" where args.count == 2:
     }
     emit(["ok": closed > 0])
 default:
-    fail("usage: callui state | press LABEL [--require TEXT] | quit-facetime | close-window MARK")
+    fail("usage: callui state | press LABEL [--require TEXT] [--beside OTHER] | quit-facetime | close-window MARK")
 }

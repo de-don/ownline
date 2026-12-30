@@ -1,4 +1,4 @@
-"""`ownline call`: one call from start to end with nobody at the Mac.
+"""`ownline call` and `ownline answer`: one call from start to end with nobody at the Mac.
 
 This process drives the screen (Accessibility) and the audio devices; the agent itself (`ownline agent`) runs in a Terminal
 window, which has the microphone permission, and reports through a file of JSON lines.
@@ -14,6 +14,8 @@ import sys
 import tempfile
 import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import callui
@@ -30,6 +32,7 @@ MAX_SECS = 300          # of an answered call
 GONE_SECS = 2.5         # no End button and no call audio for this long: the call is over
 GOODBYE_SECS = 1.0      # for the goodbye to get through the line before hanging up
 SAVE_SECS = 120         # summary and recording after the call
+ACCEPTED = "accepted.json"      # written for the agent when an incoming call was accepted
 POLL_SECS = 0.5
 
 
@@ -69,10 +72,12 @@ def they_spoke(directory: str | None) -> bool:
 
 
 def watch(ui, events: Events, clock=time.monotonic, sleep=time.sleep, answer_secs: float = ANSWER_SECS,
-          max_secs: float = MAX_SECS, record=lambda state: None) -> tuple[str, float | None]:
-    """Wait, from the green button on, until the call has to end. Returns (outcome, when it was answered)."""
+          max_secs: float = MAX_SECS, record=lambda state: None, incoming: bool = False) -> tuple[str, float | None]:
+    """Wait, from the green button on, until the call has to end. Returns (outcome, when it was answered).
+    An `incoming` call is answered by that button."""
     dialled = clock()
-    started = answered = gone = None
+    started = gone = None
+    answered = dialled if incoming else None
     while True:
         seen = events.poll()
         state = ui("state")
@@ -102,6 +107,24 @@ def watch(ui, events: Events, clock=time.monotonic, sleep=time.sleep, answer_sec
             return "max_duration", answered
         if answered is None and now - dialled > answer_secs:
             return "no_answer", answered
+        sleep(POLL_SECS)
+
+
+def wait_for_incoming(ui, events: Events, secs: float, clock=time.monotonic, sleep=time.sleep,
+                      record=lambda state: None) -> dict | None:
+    """The banner of an incoming call as soon as there is one, or None after `secs`."""
+    until = clock() + secs
+    while True:
+        if events.poll().keys() & {"over", "exit"}:
+            raise RuntimeError("the agent stopped while waiting for a call; see the agent log")
+        state = ui("state")
+        record(state)           # a banner that is not recognised is found there afterwards
+        if state.get("trusted") is False:
+            raise RuntimeError("Accessibility access was taken away: the banner cannot be seen")
+        if banner := callui.incoming(state):
+            return banner
+        if clock() >= until:
+            return None
         sleep(POLL_SECS)
 
 
@@ -185,6 +208,11 @@ def result_of(directory: str | None) -> dict:
     return {"call_dir": str(d), **found}
 
 
+def no_access(state: dict) -> str:
+    return ("no Accessibility access: allow the app that runs `ownline` in System Settings > "
+            f"Privacy & Security > Accessibility ({state.get('error', 'not trusted')})")
+
+
 def preflight(russian: bool = False) -> str | None:
     """Why no call can be made now, or None."""
     from .setup import missing_models
@@ -195,8 +223,7 @@ def preflight(russian: bool = False) -> str | None:
         return error
     state = callui.run("state")
     if not state.get("trusted"):
-        return ("no Accessibility access: allow the app that runs `ownline` in System Settings > "
-                f"Privacy & Security > Accessibility ({state.get('error', 'not trusted')})")
+        return no_access(state)
     if callui.in_call(state):
         return "a call (or FaceTime audio) is already going on"
     if callui.confirmations(state):
@@ -209,14 +236,104 @@ def preflight(russian: bool = False) -> str | None:
     return None
 
 
+@dataclass
+class Session:
+    """What the way into a call (dialling or accepting) shares with the clean-up after it."""
+    work: Path
+    events: Events
+    route: Callable[[], None]                # make the BlackHole devices the call's microphone and output
+    record: Callable[[dict], None]
+    pressed: bool = False                    # the call button was, or may have been: hang up whatever happens
+    banner: tuple[str, str, str] | None = None      # a "Click to Call" banner to cancel
+    answered: float | None = None
+    extra: dict = field(default_factory=dict)       # more for the result
+
+
 def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: bool = False) -> dict:
+    def dial(session: Session) -> str:
+        log(f"Agent ready. Opening tel:{number}")
+        subprocess.run(["/usr/bin/open", f"tel://{number}"], check=True)
+        until = time.monotonic() + BANNER_SECS
+        while not (banner := callui.confirmation(callui.run("state"), number)):
+            if time.monotonic() > until:
+                raise RuntimeError("no 'Click to Call' banner for this number")
+            time.sleep(POLL_SECS)
+        session.banner = banner
+        ask, call_label, cancel_label = banner
+        if dry_run:
+            log(f"Dry run: found '{call_label}', pressing '{cancel_label}' instead")
+            if not callui.run("press", cancel_label, "--require", ask).get("ok"):
+                raise RuntimeError("could not press Cancel on the banner")
+            session.banner = None
+            return "dry_run"
+        session.pressed = True      # before the press: from here on the call is hung up whatever happens
+        done = callui.run("press", call_label, "--require", ask)
+        if not done.get("ok"):
+            raise RuntimeError(f"could not press the call button: {done.get('error')}")
+        log("Calling")
+        outcome, session.answered = watch(callui.run, session.events, answer_secs=answer_secs, max_secs=max_secs,
+                                          record=session.record)
+        return outcome
+
+    return run_call(task, dial, lambda work: ["--no-summary"] if dry_run else [], dry_run=dry_run)
+
+
+def accept(session: Session, wait_secs: float, max_secs: float, ui=callui.run, clock=time.monotonic,
+           sleep=time.sleep) -> str:
+    """Wait for a call, accept it and stay until it has to end. Returns the outcome."""
+    log(f"Agent ready. Waiting {wait_secs:.0f} s for an incoming call")
+    banner = wait_for_incoming(ui, session.events, wait_secs, clock, sleep, session.record)
+    if not banner:
+        return "no_incoming_call"
+    caller_id = session.extra["caller_id"] = ", ".join(banner["texts"])
+    session.route()             # only now, so that the Mac keeps its sound while waiting
+    session.pressed = True      # before the press: from here on the call is hung up whatever happens
+    done = callui.press_answer(ui, banner)
+    if "buttons match" in done.get("error", ""):
+        # Nothing was pressed: the caller gave up, or the person took the call. Theirs must not be hung up
+        session.pressed = False
+        raise RuntimeError("the call was gone before it could be accepted")
+    if not done.get("ok"):
+        raise RuntimeError(f"could not press '{banner['answer']}': {done.get('error')}")
+    log("Accepted")
+    session.answered = clock()
+    signal_file = session.work / ACCEPTED
+    part = signal_file.with_suffix(".part")
+    part.write_text(json.dumps({"caller_id": caller_id}, ensure_ascii=False))
+    part.rename(signal_file)    # the agent must not read half of it
+    outcome, session.answered = watch(ui, session.events, clock, sleep, max_secs=max_secs, record=session.record,
+                                      incoming=True)
+    if outcome == "call_not_started":
+        session.answered = None
+    return outcome
+
+
+def answer(task: Path, wait_secs: float, max_secs: float) -> dict:
+    return run_call(task, lambda session: accept(session, wait_secs, max_secs, callui.run),
+                    lambda work: ["--incoming", str(work / ACCEPTED)], route_first=False)
+
+
+def look_for_incoming(ui=callui.run) -> dict:
+    """`ownline answer --dry-run`: is a call ringing right now? Starts nothing, switches nothing, presses nothing."""
+    state = ui("state")
+    if not state.get("trusted"):
+        return {"outcome": "refused", "error": no_access(state)}
+    banner = callui.incoming(state)
+    return {"outcome": "dry_run", "incoming_call": banner is not None,
+            **({"caller_id": ", ".join(banner["texts"]), "answer_button": banner["answer"]} if banner else {}),
+            "call_windows": state.get("windows", [])}       # to see the real labels when a banner is not recognised
+
+
+def run_call(task: Path, connect: Callable[[Session], str], agent_args: Callable[[Path], list[str]],
+             dry_run: bool = False, route_first: bool = True) -> dict:
+    """Start the agent, let `connect` make the call and stay on it, then hang up and put everything back."""
     callui.build()
     private_directory(BUILD)
     lock = open(BUILD / "call.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        return {"outcome": "refused", "error": "another `ownline call` is running"}
+        return {"outcome": "refused", "error": "another `ownline call` or `ownline answer` is running"}
     try:
         error = preflight(load_task(task).language == "ru")
     except FileNotFoundError as e:
@@ -228,11 +345,21 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
     work = Path(tempfile.mkdtemp(prefix=mark + "-"))
     events = Events(work / "events.jsonl")
     old = {"input": switch("input"), "output": switch("output")}
+    routed = False
     monitor = None if old["output"].startswith("BlackHole") else old["output"]
-    pressed, banner, outcome, answered, hung = False, None, "failed", None, None
-    error = None
+    outcome, hung, error = "failed", None, None
+
+    def route() -> None:
+        nonlocal routed
+        if not route_first:         # they may have changed during a long wait
+            old.update(input=switch("input"), output=switch("output"))
+        routed = True
+        switch("input", MIC)
+        switch("output", CALL_OUTPUT)       # otherwise Apple's voice processing silences the uplink
 
     def restore() -> None:
+        if not routed:
+            return
         for kind, name in old.items():
             try:
                 switch(kind, name)
@@ -247,15 +374,17 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
             with open(Path(directory) / "callui.jsonl", "a") as f:
                 f.write(json.dumps({"t": time.time(), **state}, ensure_ascii=False) + "\n")
 
+    session = Session(work, events, route, record)
+
     def interrupt(*_):
         raise KeyboardInterrupt
 
     previous = {s: signal.signal(s, interrupt) for s in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        switch("input", MIC)
-        switch("output", CALL_OUTPUT)       # otherwise Apple's voice processing silences the uplink
+        if route_first:
+            route()
         script = work / f"{mark}.command"
-        script.write_text(agent_script(mark, work, task.resolve(), monitor, ["--no-summary"] if dry_run else []))
+        script.write_text(agent_script(mark, work, task.resolve(), monitor, agent_args(work)))
         script.chmod(0o700)
         subprocess.run(["/usr/bin/open", "-a", "Terminal", str(script)], check=True)
         log("Agent starting in Terminal...")
@@ -265,26 +394,7 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
         if not wait_for(events, ready, READY_SECS):
             raise RuntimeError(f"the agent did not get ready. System audio recording for CallTap: "
                                f"{events.seen.get('tap', {}).get('permission', 'unknown')}; see the agent log")
-        log(f"Agent ready. Opening tel:{number}")
-        subprocess.run(["/usr/bin/open", f"tel://{number}"], check=True)
-        until = time.monotonic() + BANNER_SECS
-        while not (banner := callui.confirmation(callui.run("state"), number)):
-            if time.monotonic() > until:
-                raise RuntimeError("no 'Click to Call' banner for this number")
-            time.sleep(POLL_SECS)
-        ask, call_label, cancel_label = banner
-        if dry_run:
-            log(f"Dry run: found '{call_label}', pressing '{cancel_label}' instead")
-            if not callui.run("press", cancel_label, "--require", ask).get("ok"):
-                raise RuntimeError("could not press Cancel on the banner")
-            banner, outcome = None, "dry_run"
-        else:
-            pressed = True      # before the press: from here on the call is hung up whatever happens
-            done = callui.run("press", call_label, "--require", ask)
-            if not done.get("ok"):
-                raise RuntimeError(f"could not press the call button: {done.get('error')}")
-            log("Calling")
-            outcome, answered = watch(callui.run, events, answer_secs=answer_secs, max_secs=max_secs, record=record)
+        outcome = connect(session)
     except KeyboardInterrupt:
         outcome = "interrupted"
     except Exception as e:
@@ -295,15 +405,16 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
             signal.signal(s, signal.SIG_IGN)        # cleaning up must not be cut short
         previous_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
         ended = time.monotonic()
-        if pressed:
+        if session.pressed:
             if outcome == "completed":
                 time.sleep(GOODBYE_SECS)
             hung = hang_up(callui.run)
             if not hung:
                 log("\a*** THE CALL MAY STILL BE ON: HANG UP ON THE IPHONE ***")
                 subprocess.run(["/usr/bin/say", "Hang up the call now"], check=False)
-        if banner:
-            callui.run("press", banner[2], "--require", banner[0])      # no banner left to click by accident
+        if session.banner:
+            # no banner left to click by accident
+            callui.run("press", session.banner[2], "--require", session.banner[0])
         if "ready" in events.seen or "pid" in events.poll():
             if "exit" not in events.seen and "done" not in events.seen and "pid" in events.seen:
                 try:
@@ -320,6 +431,7 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
             signal.signal(s, handler)
         signal.signal(signal.SIGINT, previous_int)
 
+    answered = session.answered
     directory = events.seen.get("ready", {}).get("dir")
     log_path = work / "agent.log"
     if directory and log_path.exists():
@@ -327,4 +439,4 @@ def call(task: Path, number: str, answer_secs: float, max_secs: float, dry_run: 
     return {"outcome": outcome, "answered": answered is not None, "hangup_verified": hung,
             "duration_secs": round(ended - answered) if answered is not None else 0,
             "tap_permission": events.seen.get("tap", {}).get("permission"),
-            **({"error": error} if error else {}), **result_of(directory), "agent_log": str(log_path)}
+            **({"error": error} if error else {}), **session.extra, **result_of(directory), "agent_log": str(log_path)}

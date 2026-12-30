@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `ownline answer TASK` (experimental, not tested on a live call): waits for an incoming iPhone call, accepts it, says it is an AI assistant, takes a message and hangs up. The summary says who called, why, and what they want. `--dry-run` only reports whether a call is ringing.
+- Example task `answer-en`.
+
 ### Changed
 - The agent decides small choices by itself (where to sit, a slot's length limit) instead of putting the call on hold.
 - A time outside the task is declined, no name is left for it, and the summary reports the offer.
